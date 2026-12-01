@@ -7,4 +7,4 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from app import BookCycleHandler as handler  # noqa: E402,F401
+from app import app  # noqa: E402,F401
