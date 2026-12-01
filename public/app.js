@@ -61,7 +61,7 @@
     if (ct.includes("application/json")) {
       data = await res.json();
     }
-    if (res.status === 401 && url !== "/api/login" && url !== "/api/me") {
+    if (res.status === 401 && url !== "/api/login" && url !== "/api/register" && url !== "/api/me") {
       state.user = null;
       showLogin();
       throw new Error(data.error || "Sesi berakhir, silakan login ulang.");

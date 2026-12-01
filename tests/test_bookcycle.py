@@ -304,6 +304,47 @@ class TestBookCycleAPI(unittest.TestCase):
             else:
                 os.environ["VERCEL"] = prev_vercel
 
+    def test_vercel_rewrite_path_resolution(self):
+        captured = {}
+
+        def start_response(status, headers):
+            captured["status"] = status
+            captured["headers"] = headers
+
+        # Simulate Vercel rewrite: /api/register -> /api/index.py?__vercel_path=/api/register
+        payload = json.dumps(
+            {
+                "username": "vercel_user",
+                "full_name": "Vercel User",
+                "password": "password123",
+                "confirm_password": "password123",
+            }
+        ).encode("utf-8")
+        environ = {
+            "REQUEST_METHOD": "POST",
+            "PATH_INFO": "/api/index.py",
+            "QUERY_STRING": "__vercel_path=/api/register",
+            "CONTENT_LENGTH": str(len(payload)),
+            "wsgi.input": BytesIO(payload),
+        }
+        body = b"".join(app_module.app(environ, start_response))
+        self.assertTrue(captured["status"].startswith("201"), captured["status"])
+        self.assertTrue(json.loads(body)["ok"])
+
+        # Simulate Vercel rewrite with REQUEST_URI fallback: /app.py + REQUEST_URI=/api/login
+        login_payload = json.dumps({"username": "vercel_user", "password": "password123"}).encode("utf-8")
+        environ_login = {
+            "REQUEST_METHOD": "POST",
+            "PATH_INFO": "/app.py",
+            "QUERY_STRING": "",
+            "REQUEST_URI": "/api/login",
+            "CONTENT_LENGTH": str(len(login_payload)),
+            "wsgi.input": BytesIO(login_payload),
+        }
+        body_login = b"".join(app_module.app(environ_login, start_response))
+        self.assertTrue(captured["status"].startswith("200"), captured["status"])
+        self.assertTrue(json.loads(body_login)["authenticated"])
+
     def test_admin_env_sync(self):
         with tempfile.TemporaryDirectory() as tmp:
             sync_db = Path(tmp) / "sync.db"

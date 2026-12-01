@@ -335,11 +335,26 @@ def _handle_post(environ: dict, start_response, path: str) -> list[bytes]:
     return _json_response(start_response, 404, {"error": "Endpoint tidak ditemukan."})
 
 
+def _resolve_request_path(environ: dict, qs: dict) -> str:
+    vercel_path = (qs.pop("__vercel_path", None) or [None])[0]
+    if vercel_path:
+        return vercel_path if vercel_path.startswith("/") else f"/{vercel_path}"
+
+    path = environ.get("PATH_INFO", "/") or "/"
+    if path in ("/app.py", "/api/index.py"):
+        orig = environ.get("HTTP_X_VERCEL_ORIGINAL_PATH") or environ.get("REQUEST_URI") or ""
+        if orig:
+            orig_path = orig.split("?", 1)[0]
+            if orig_path:
+                return orig_path
+    return path
+
+
 def app(environ: dict, start_response) -> list[bytes]:
     """Entrypoint WSGI utama untuk lokal dan Vercel."""
     method = environ.get("REQUEST_METHOD", "GET").upper()
-    path = environ.get("PATH_INFO", "/") or "/"
     qs = parse_qs(environ.get("QUERY_STRING", ""))
+    path = _resolve_request_path(environ, qs)
 
     if method == "GET":
         return _handle_get(environ, start_response, path, qs)

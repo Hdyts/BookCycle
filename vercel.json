@@ -1,14 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "functions": {
-    "app.py": {
+    "api/index.py": {
       "excludeFiles": "tests/**"
     }
   },
   "rewrites": [
     {
-      "source": "/(.*)",
-      "destination": "/app.py"
+      "source": "/api/(.*)",
+      "destination": "/api/index.py?__vercel_path=/api/$1"
     }
   ]
 }
