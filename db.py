@@ -1,4 +1,4 @@
-"""Lapisan basis data SQLite untuk sistem BookCycle."""
+"""Lapisan basis data SQLite & Turso (libSQL) untuk sistem BookCycle."""
 
 import base64
 import hashlib
@@ -10,13 +10,14 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from fines import calculate_due_date, calculate_fine, now_local, parse_date
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "bookcycle.db"
 TMP_DB_PATH = Path("/tmp/bookcycle.db")
 SESSION_TTL_HOURS = 24
-_INITIALIZED_PATHS: set[str] = set()
+_INITIALIZED_KEYS: set[str] = set()
 
 
 def _get_session_secret() -> bytes:
@@ -28,6 +29,17 @@ def _get_session_secret() -> bytes:
     return secret.encode("utf-8")
 
 
+def _get_turso_config() -> tuple[str | None, str | None]:
+    url = (os.environ.get("TURSO_DATABASE_URL") or "").strip()
+    token = (os.environ.get("TURSO_AUTH_TOKEN") or "").strip()
+    if url:
+        # Konversi skema libsql:// ke https:// agar stabil di lingkungan serverless Vercel (HTTP API)
+        if url.startswith("libsql://"):
+            url = "https://" + url[len("libsql://") :]
+        return url, token or None
+    return None, None
+
+
 def get_db_path() -> Path:
     env_path = os.environ.get("BOOKCYCLE_DB_PATH")
     if env_path:
@@ -37,8 +49,75 @@ def get_db_path() -> Path:
     return DEFAULT_DB_PATH
 
 
+# --- Adaptor Kompatibilitas SQLite <-> Turso HTTP Client ---
+
+class _DictRow(dict):
+    """Mendukung akses kolom via nama key (row['col']) maupun indeks (row[0])."""
+
+    def __init__(self, columns: list[str], values: tuple | list):
+        super().__init__(zip(columns, values))
+        self._values = tuple(values)
+
+    def __getitem__(self, key: str | int) -> Any:
+        if isinstance(key, int):
+            return self._values[key]
+        return super().__getitem__(key)
+
+
+class _TursoCursor:
+    def __init__(self, result_set: Any):
+        columns = list(getattr(result_set, "columns", []) or [])
+        raw_rows = list(getattr(result_set, "rows", []) or [])
+        self._rows = [_DictRow(columns, r) for r in raw_rows]
+        self.lastrowid = getattr(result_set, "last_insert_rowid", None)
+        self.rowcount = getattr(result_set, "rows_affected", len(self._rows))
+
+    def fetchone(self) -> _DictRow | None:
+        return self._rows[0] if self._rows else None
+
+    def fetchall(self) -> list[_DictRow]:
+        return self._rows
+
+
+class _TursoConnectionWrapper:
+    """Membungkus libsql_client.ClientSync agar antarmukanya identik dengan sqlite3.Connection."""
+
+    def __init__(self, url: str, auth_token: str | None):
+        import libsql_client  # Diimpor hanya saat Turso dikonfigurasi
+
+        self._client = libsql_client.create_client_sync(url=url, auth_token=auth_token)
+
+    def execute(self, sql: str, params: tuple | list = ()) -> _TursoCursor:
+        res = self._client.execute(sql, list(params))
+        return _TursoCursor(res)
+
+    def executescript(self, script: str) -> None:
+        statements = [stmt.strip() for stmt in script.split(";") if stmt.strip()]
+        if statements:
+            self._client.batch(statements)
+
+    def commit(self) -> None:
+        # Setiap perintah di libSQL HTTP client langsung ter-commit otomatis
+        pass
+
+    def rollback(self) -> None:
+        pass
+
+    def close(self) -> None:
+        self._client.close()
+
+
 @contextmanager
 def get_connection(db_path: Path | None = None):
+    turso_url, turso_token = _get_turso_config()
+    if turso_url and db_path is None:
+        conn = _TursoConnectionWrapper(turso_url, turso_token)
+        try:
+            yield conn
+        finally:
+            conn.close()
+        return
+
     path = db_path or get_db_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=15)
@@ -56,11 +135,19 @@ def get_connection(db_path: Path | None = None):
 
 
 def ensure_db_initialized(db_path: Path | None = None) -> None:
+    turso_url, _ = _get_turso_config()
+    if turso_url and db_path is None:
+        key = f"turso:{turso_url}"
+        if key not in _INITIALIZED_KEYS:
+            init_db(None)
+            _INITIALIZED_KEYS.add(key)
+        return
+
     path = db_path or get_db_path()
-    key = str(path.resolve())
-    if key not in _INITIALIZED_PATHS or not path.exists():
+    key = f"sqlite:{path.resolve()}"
+    if key not in _INITIALIZED_KEYS or not path.exists():
         init_db(path)
-        _INITIALIZED_PATHS.add(key)
+        _INITIALIZED_KEYS.add(key)
 
 
 def hash_password(password: str, salt: str | None = None) -> str:
@@ -80,7 +167,7 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def init_db(db_path: Path | None = None) -> None:
-    """Inisialisasi tabel dan sinkronisasi akun admin dari Environment Variables."""
+    """Inisialisasi tabel dan akun admin awal jika tabel users masih kosong."""
     admin_user = (os.environ.get("ADMIN_USERNAME") or "admin").strip() or "admin"
     admin_pass = os.environ.get("ADMIN_PASSWORD") or "admin123"
     admin_name = (os.environ.get("ADMIN_FULL_NAME") or "Petugas Perpustakaan").strip() or "Petugas Perpustakaan"
@@ -133,13 +220,11 @@ def init_db(db_path: Path | None = None) -> None:
             """
         )
 
-        now_str = now_local().isoformat(sep=" ")
-        existing_admin = conn.execute(
-            "SELECT id, role, password_hash FROM users WHERE username = ?",
-            (admin_user,),
-        ).fetchone()
-
-        if existing_admin is None:
+        # Hanya buat akun admin awal saat tabel users masih benar-benar kosong,
+        # sehingga perubahan password dari dalam aplikasi tidak tertimpa saat cold start.
+        total_users = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()["cnt"]
+        if total_users == 0:
+            now_str = now_local().isoformat(sep=" ")
             conn.execute(
                 """
                 INSERT INTO users (username, full_name, role, password_hash, created_at)
@@ -147,14 +232,6 @@ def init_db(db_path: Path | None = None) -> None:
                 """,
                 (admin_user, admin_name, hash_password(admin_pass), now_str),
             )
-        elif os.environ.get("ADMIN_PASSWORD") and not verify_password(admin_pass, existing_admin["password_hash"]):
-            # Sinkronkan ulang jika ADMIN_PASSWORD diubah lewat Vercel Environment Variables
-            conn.execute(
-                "UPDATE users SET password_hash = ?, full_name = ?, role = 'admin' WHERE id = ?",
-                (hash_password(admin_pass), admin_name, existing_admin["id"]),
-            )
-        elif existing_admin["role"] != "admin":
-            conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (existing_admin["id"],))
 
 
 # --- Auth & Users ---
@@ -333,7 +410,7 @@ def create_user(
 
 # --- Loans & Returns ---
 
-def _row_to_loan_dict(row: sqlite3.Row, include_live_fine: bool = False) -> dict:
+def _row_to_loan_dict(row: Any, include_live_fine: bool = False) -> dict:
     item = dict(row)
     if include_live_fine and item["status"] == "BORROWED":
         due_d = parse_date(item["due_date"])
