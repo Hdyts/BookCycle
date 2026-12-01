@@ -23,6 +23,11 @@
 
      
 
+      <div class="auth-tabs" role="tablist" aria-label="Mode Autentikasi">
+        <button type="button" id="tab-login" class="auth-tab active" role="tab" aria-selected="true">Masuk</button>
+        <button type="button" id="tab-register" class="auth-tab" role="tab" aria-selected="false">Tambah Akun</button>
+      </div>
+
       <form id="login-form" class="form-stack">
         <div class="form-group">
           <label for="login-username">Username Petugas</label>
@@ -36,7 +41,32 @@
           </div>
         </div>
         <div id="login-error" class="alert alert-danger hidden"></div>
+        <div id="login-success" class="alert alert-success hidden"></div>
         <button type="submit" class="btn btn-primary btn-block">Masuk ke Sistem</button>
+      </form>
+
+      <form id="register-form" class="form-stack hidden">
+        <div class="form-group">
+          <label for="reg-username">Username</label>
+          <input type="text" id="reg-username" name="username" placeholder="Minimal 3 karakter, tanpa spasi" minlength="3" autocomplete="username" required>
+        </div>
+        <div class="form-group">
+          <label for="reg-fullname">Nama Lengkap</label>
+          <input type="text" id="reg-fullname" name="full_name" placeholder="Nama lengkap petugas" autocomplete="name" required>
+        </div>
+        <div class="form-group">
+          <label for="reg-password">Password</label>
+          <div class="password-wrap">
+            <input type="password" id="reg-password" name="password" placeholder="Minimal 6 karakter" minlength="6" autocomplete="new-password" required>
+            <button type="button" id="toggle-reg-pw" class="btn-ghost-sm" title="Tampilkan/sembunyikan password">Lihat</button>
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="reg-password-confirm">Konfirmasi Password</label>
+          <input type="password" id="reg-password-confirm" name="confirm_password" placeholder="Ulangi password" minlength="6" autocomplete="new-password" required>
+        </div>
+        <div id="register-error" class="alert alert-danger hidden"></div>
+        <button type="submit" class="btn btn-primary btn-block">Buat Akun Petugas</button>
       </form>
 
     </div>

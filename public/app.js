@@ -736,6 +736,22 @@
 
   // --- Event Listeners ---
   function bindEvents() {
+    function setAuthTab(mode) {
+      const isLogin = mode === "login";
+      $("tab-login").classList.toggle("active", isLogin);
+      $("tab-login").setAttribute("aria-selected", String(isLogin));
+      $("tab-register").classList.toggle("active", !isLogin);
+      $("tab-register").setAttribute("aria-selected", String(!isLogin));
+      $("login-form").classList.toggle("hidden", !isLogin);
+      $("register-form").classList.toggle("hidden", isLogin);
+      $("login-error").classList.add("hidden");
+      $("login-success").classList.add("hidden");
+      $("register-error").classList.add("hidden");
+    }
+
+    $("tab-login").addEventListener("click", () => setAuthTab("login"));
+    $("tab-register").addEventListener("click", () => setAuthTab("register"));
+
     $("toggle-login-pw").addEventListener("click", () => {
       const inp = $("login-password");
       const isPw = inp.type === "password";
@@ -743,9 +759,17 @@
       $("toggle-login-pw").textContent = isPw ? "Tutup" : "Lihat";
     });
 
+    $("toggle-reg-pw").addEventListener("click", () => {
+      const inp = $("reg-password");
+      const isPw = inp.type === "password";
+      inp.type = isPw ? "text" : "password";
+      $("toggle-reg-pw").textContent = isPw ? "Tutup" : "Lihat";
+    });
+
     $("login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       $("login-error").classList.add("hidden");
+      $("login-success").classList.add("hidden");
       try {
         const res = await apiFetch("/api/login", {
           method: "POST",
@@ -759,6 +783,39 @@
       } catch (err) {
         $("login-error").textContent = err.message;
         $("login-error").classList.remove("hidden");
+      }
+    });
+
+    $("register-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("register-error").classList.add("hidden");
+      const username = $("reg-username").value.trim();
+      const full_name = $("reg-fullname").value.trim();
+      const password = $("reg-password").value;
+      const confirm_password = $("reg-password-confirm").value;
+
+      if (password !== confirm_password) {
+        $("register-error").textContent = "Konfirmasi password tidak cocok.";
+        $("register-error").classList.remove("hidden");
+        return;
+      }
+
+      try {
+        const res = await apiFetch("/api/register", {
+          method: "POST",
+          body: JSON.stringify({ username, full_name, password, confirm_password }),
+        });
+        showToast(res.message || "Akun berhasil dibuat!", "success");
+        $("register-form").reset();
+        setAuthTab("login");
+        $("login-username").value = username;
+        $("login-password").value = "";
+        $("login-success").textContent = `Akun '${username}' berhasil dibuat. Silakan masuk.`;
+        $("login-success").classList.remove("hidden");
+        $("login-password").focus();
+      } catch (err) {
+        $("register-error").textContent = err.message;
+        $("register-error").classList.remove("hidden");
       }
     });
 

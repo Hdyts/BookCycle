@@ -12,9 +12,9 @@ import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 from datetime import date, datetime
-from http.server import ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
+from wsgiref.simple_server import make_server
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
@@ -61,7 +61,13 @@ class TestBookCycleAPI(unittest.TestCase):
         os.environ["BOOKCYCLE_QUIET"] = "1"
         db_module.init_db(cls.db_path)
 
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), app_module.BookCycleHandler)
+        cls.server = make_server(
+            "127.0.0.1",
+            0,
+            app_module.app,
+            server_class=app_module.ThreadingWSGIServer,
+            handler_class=app_module.QuietWSGIHandler,
+        )
         cls.port = cls.server.server_address[1]
         cls.base_url = f"http://127.0.0.1:{cls.port}"
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -222,10 +228,68 @@ class TestBookCycleAPI(unittest.TestCase):
         self.assertIn("text/html", headers.get("Content-Type", ""))
         self.assertIn(b"BookCycle", html_bytes)
 
-    def test_vercel_entrypoint_and_tmp_db_fallback(self):
-        from api.index import handler as vercel_handler
+    def test_register_and_user_management(self):
+        opener = self._new_opener()
 
-        self.assertIs(vercel_handler, app_module.BookCycleHandler)
+        # 1. Password mismatch -> 400
+        status, raw, _ = self._req(
+            opener,
+            "POST",
+            "/api/register",
+            {
+                "username": "petugas_baru",
+                "full_name": "Petugas Baru",
+                "password": "password123",
+                "confirm_password": "beda",
+            },
+        )
+        self.assertEqual(status, 400)
+
+        # 2. Register new petugas account -> 201
+        status, raw, _ = self._req(
+            opener,
+            "POST",
+            "/api/register",
+            {
+                "username": "petugas_baru",
+                "full_name": "Petugas Baru",
+                "password": "password123",
+                "confirm_password": "password123",
+            },
+        )
+        self.assertEqual(status, 201)
+        reg_data = json.loads(raw)
+        self.assertTrue(reg_data["ok"])
+        self.assertEqual(reg_data["user"]["role"], "petugas")
+
+        # 3. Duplicate username -> 400
+        status, _, _ = self._req(
+            opener,
+            "POST",
+            "/api/register",
+            {
+                "username": "petugas_baru",
+                "full_name": "Duplikat",
+                "password": "password123",
+                "confirm_password": "password123",
+            },
+        )
+        self.assertEqual(status, 400)
+
+        # 4. Login with newly registered account -> 200 & non-admin cannot access /api/users
+        status, raw, _ = self._req(
+            opener, "POST", "/api/login", {"username": "petugas_baru", "password": "password123"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw)["user"]["role"], "petugas")
+
+        status, _, _ = self._req(opener, "GET", "/api/users")
+        self.assertEqual(status, 403)
+
+    def test_vercel_entrypoint_and_tmp_db_fallback(self):
+        from api.index import app as vercel_app
+
+        self.assertIs(vercel_app, app_module.app)
 
         prev_db = os.environ.pop("BOOKCYCLE_DB_PATH", None)
         prev_vercel = os.environ.get("VERCEL")
@@ -239,6 +303,34 @@ class TestBookCycleAPI(unittest.TestCase):
                 os.environ.pop("VERCEL", None)
             else:
                 os.environ["VERCEL"] = prev_vercel
+
+    def test_admin_env_sync(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sync_db = Path(tmp) / "sync.db"
+            prev_user = os.environ.get("ADMIN_USERNAME")
+            prev_pass = os.environ.get("ADMIN_PASSWORD")
+            try:
+                os.environ["ADMIN_USERNAME"] = "admin_vercel"
+                os.environ["ADMIN_PASSWORD"] = "rahasia123"
+                db_module.init_db(sync_db)
+                auth = db_module.authenticate_user("admin_vercel", "rahasia123", db_path=sync_db)
+                self.assertIsNotNone(auth)
+                self.assertEqual(auth["user"]["role"], "admin")
+
+                # Update password via env var and re-sync
+                os.environ["ADMIN_PASSWORD"] = "baru456"
+                db_module.init_db(sync_db)
+                self.assertIsNone(db_module.authenticate_user("admin_vercel", "rahasia123", db_path=sync_db))
+                self.assertIsNotNone(db_module.authenticate_user("admin_vercel", "baru456", db_path=sync_db))
+            finally:
+                if prev_user is None:
+                    os.environ.pop("ADMIN_USERNAME", None)
+                else:
+                    os.environ["ADMIN_USERNAME"] = prev_user
+                if prev_pass is None:
+                    os.environ.pop("ADMIN_PASSWORD", None)
+                else:
+                    os.environ["ADMIN_PASSWORD"] = prev_pass
 
 
 if __name__ == "__main__":

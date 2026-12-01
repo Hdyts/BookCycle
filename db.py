@@ -72,7 +72,7 @@ def hash_password(password: str, salt: str | None = None) -> str:
 
 def verify_password(password: str, stored_hash: str) -> bool:
     try:
-        salt, expected_hex = stored_hash.split("$", 1)
+        salt, _ = stored_hash.split("$", 1)
     except ValueError:
         return False
     actual = hash_password(password, salt)
@@ -81,9 +81,9 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 def init_db(db_path: Path | None = None) -> None:
     """Inisialisasi tabel dan sinkronisasi akun admin dari Environment Variables."""
-    admin_user = os.environ.get("ADMIN_USERNAME", "admin").strip() or "admin"
-    admin_pass = os.environ.get("ADMIN_PASSWORD", "admin123")
-    admin_name = os.environ.get("ADMIN_FULL_NAME", "Petugas Perpustakaan").strip() or "Petugas Perpustakaan"
+    admin_user = (os.environ.get("ADMIN_USERNAME") or "admin").strip() or "admin"
+    admin_pass = os.environ.get("ADMIN_PASSWORD") or "admin123"
+    admin_name = (os.environ.get("ADMIN_FULL_NAME") or "Petugas Perpustakaan").strip() or "Petugas Perpustakaan"
 
     with get_connection(db_path) as conn:
         conn.executescript(
@@ -135,7 +135,7 @@ def init_db(db_path: Path | None = None) -> None:
 
         now_str = now_local().isoformat(sep=" ")
         existing_admin = conn.execute(
-            "SELECT id, password_hash FROM users WHERE username = ?",
+            "SELECT id, role, password_hash FROM users WHERE username = ?",
             (admin_user,),
         ).fetchone()
 
@@ -150,6 +150,571 @@ def init_db(db_path: Path | None = None) -> None:
         elif os.environ.get("ADMIN_PASSWORD") and not verify_password(admin_pass, existing_admin["password_hash"]):
             # Sinkronkan ulang jika ADMIN_PASSWORD diubah lewat Vercel Environment Variables
             conn.execute(
-                "UPDATE users SET password_hash = ?, full_name = ? WHERE id = ?",
+                "UPDATE users SET password_hash = ?, full_name = ?, role = 'admin' WHERE id = ?",
                 (hash_password(admin_pass), admin_name, existing_admin["id"]),
             )
+        elif existing_admin["role"] != "admin":
+            conn.execute("UPDATE users SET role = 'admin' WHERE id = ?", (existing_admin["id"],))
+
+
+# --- Auth & Users ---
+
+def _sign_session_token(user: dict, expires_at: datetime) -> str:
+    payload = {
+        "id": user["id"],
+        "username": user["username"],
+        "full_name": user["full_name"],
+        "role": user["role"],
+        "exp": expires_at.isoformat(sep=" "),
+        "jti": secrets.token_hex(8),
+    }
+    raw = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    b64 = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    sig = hmac.new(_get_session_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+    return f"{b64}.{sig}"
+
+
+def _verify_session_token(token: str) -> dict | None:
+    if not token or "." not in token:
+        return None
+    try:
+        b64, sig = token.rsplit(".", 1)
+        expected_sig = hmac.new(_get_session_secret(), b64.encode("ascii"), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        padded = b64 + "=" * (-len(b64) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        expires_at = datetime.fromisoformat(payload["exp"])
+        if now_local() > expires_at:
+            return None
+        return {
+            "id": payload["id"],
+            "username": payload["username"],
+            "full_name": payload["full_name"],
+            "role": payload["role"],
+        }
+    except Exception:
+        return None
+
+
+def authenticate_user(username: str, password: str, db_path: Path | None = None) -> dict | None:
+    ensure_db_initialized(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT id, username, full_name, role, password_hash FROM users WHERE username = ?",
+            (username.strip(),),
+        ).fetchone()
+        if not row or not verify_password(password, row["password_hash"]):
+            return None
+
+        user_dict = {
+            "id": row["id"],
+            "username": row["username"],
+            "full_name": row["full_name"],
+            "role": row["role"],
+        }
+        now = now_local()
+        expires = now + timedelta(hours=SESSION_TTL_HOURS)
+        token = _sign_session_token(user_dict, expires)
+        conn.execute(
+            "INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (token, row["id"], now.isoformat(sep=" "), expires.isoformat(sep=" ")),
+        )
+        return {"token": token, "user": user_dict}
+
+
+def get_session_user(token: str | None, db_path: Path | None = None) -> dict | None:
+    if not token:
+        return None
+    signed_user = _verify_session_token(token)
+    if signed_user:
+        return signed_user
+
+    ensure_db_initialized(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT u.id, u.username, u.full_name, u.role, s.expires_at
+            FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token = ?
+            """,
+            (token,),
+        ).fetchone()
+        if not row:
+            return None
+        expires_at = datetime.fromisoformat(row["expires_at"])
+        if now_local() > expires_at:
+            conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+            return None
+        return {
+            "id": row["id"],
+            "username": row["username"],
+            "full_name": row["full_name"],
+            "role": row["role"],
+        }
+
+
+def delete_session(token: str | None, db_path: Path | None = None) -> None:
+    if not token:
+        return
+    ensure_db_initialized(db_path)
+    with get_connection(db_path) as conn:
+        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+
+def change_user_password(
+    user_id: int, old_password: str, new_password: str, db_path: Path | None = None
+) -> tuple[bool, str]:
+    ensure_db_initialized(db_path)
+    if len(new_password) < 6:
+        return False, "Password baru minimal 6 karakter."
+    with get_connection(db_path) as conn:
+        row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
+        if not row or not verify_password(old_password, row["password_hash"]):
+            return False, "Password lama tidak sesuai."
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (hash_password(new_password), user_id),
+        )
+        return True, "Password berhasil diperbarui."
+
+
+def list_users(db_path: Path | None = None) -> list[dict]:
+    ensure_db_initialized(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            "SELECT id, username, full_name, role, created_at FROM users ORDER BY id ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def create_user(
+    username: str, full_name: str, password: str, role: str = "petugas", db_path: Path | None = None
+) -> tuple[bool, str, dict | None]:
+    ensure_db_initialized(db_path)
+    uname = username.strip()
+    fname = full_name.strip()
+    if not uname or not fname:
+        return False, "Username dan nama lengkap wajib diisi.", None
+    if len(uname) < 3:
+        return False, "Username minimal 3 karakter.", None
+    if " " in uname:
+        return False, "Username tidak boleh mengandung spasi.", None
+    if len(password) < 6:
+        return False, "Password minimal 6 karakter.", None
+    if role not in ("admin", "petugas"):
+        role = "petugas"
+
+    with get_connection(db_path) as conn:
+        exists = conn.execute("SELECT id FROM users WHERE username = ?", (uname,)).fetchone()
+        if exists:
+            return False, f"Username '{uname}' sudah digunakan.", None
+        now_str = now_local().isoformat(sep=" ")
+        cur = conn.execute(
+            """
+            INSERT INTO users (username, full_name, role, password_hash, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (uname, fname, role, hash_password(password), now_str),
+        )
+        return (
+            True,
+            "Akun berhasil dibuat.",
+            {
+                "id": cur.lastrowid,
+                "username": uname,
+                "full_name": fname,
+                "role": role,
+                "created_at": now_str,
+            },
+        )
+
+
+# --- Loans & Returns ---
+
+def _row_to_loan_dict(row: sqlite3.Row, include_live_fine: bool = False) -> dict:
+    item = dict(row)
+    if include_live_fine and item["status"] == "BORROWED":
+        due_d = parse_date(item["due_date"])
+        fine_info = calculate_fine(due_d, now_local().date())
+        item["live_fine"] = fine_info
+    elif item["status"] == "RETURNED":
+        due_d = parse_date(item["due_date"])
+        ret_d = parse_date(item["returned_at"]) if item["returned_at"] else now_local().date()
+        item["live_fine"] = calculate_fine(due_d, ret_d)
+    return item
+
+
+def create_local_loan(
+    nim: str,
+    borrower_name: str,
+    book_code: str,
+    book_title: str,
+    created_by: str,
+    notes: str = "",
+    borrowed_at: datetime | None = None,
+    db_path: Path | None = None,
+) -> tuple[bool, str, dict | None]:
+    ensure_db_initialized(db_path)
+    nim_clean = nim.strip()
+    name_clean = borrower_name.strip()
+    code_clean = book_code.strip()
+    title_clean = book_title.strip()
+    notes_clean = notes.strip()
+
+    if not all([nim_clean, name_clean, code_clean, title_clean]):
+        return False, "NIM, Nama, Kode Buku, dan Nama Buku wajib diisi.", None
+
+    borrow_dt = (borrowed_at or now_local()).replace(microsecond=0)
+    due_d = calculate_due_date(borrow_dt)
+    borrow_str = borrow_dt.isoformat(sep=" ")
+    due_str = due_d.isoformat()
+
+    with get_connection(db_path) as conn:
+        dup = conn.execute(
+            """
+            SELECT id FROM loans
+            WHERE nim = ? AND book_code = ? AND status = 'BORROWED'
+            """,
+            (nim_clean, code_clean),
+        ).fetchone()
+        if dup:
+            return (
+                False,
+                f"NIM {nim_clean} masih memiliki peminjaman aktif untuk kode buku {code_clean}.",
+                None,
+            )
+
+        cur = conn.execute(
+            """
+            INSERT INTO loans (
+                source, nim, borrower_name, book_code, book_title,
+                borrowed_at, due_date, status, notes, created_by, created_at
+            )
+            VALUES ('LOCAL_SYSTEM', ?, ?, ?, ?, ?, ?, 'BORROWED', ?, ?, ?)
+            """,
+            (
+                nim_clean,
+                name_clean,
+                code_clean,
+                title_clean,
+                borrow_str,
+                due_str,
+                notes_clean,
+                created_by,
+                borrow_str,
+            ),
+        )
+        row = conn.execute("SELECT * FROM loans WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return True, "Peminjaman berhasil dicatat (masa pinjam 7 hari).", _row_to_loan_dict(row, True)
+
+
+def lookup_active_loans_by_nim(nim: str, db_path: Path | None = None) -> dict:
+    ensure_db_initialized(db_path)
+    nim_clean = nim.strip()
+    with get_connection(db_path) as conn:
+        active_rows = conn.execute(
+            """
+            SELECT * FROM loans
+            WHERE nim = ? AND status = 'BORROWED'
+            ORDER BY borrowed_at ASC, id ASC
+            """,
+            (nim_clean,),
+        ).fetchall()
+
+        history_rows = conn.execute(
+            """
+            SELECT * FROM loans
+            WHERE nim = ? AND status = 'RETURNED'
+            ORDER BY returned_at DESC, id DESC
+            LIMIT 5
+            """,
+            (nim_clean,),
+        ).fetchall()
+
+        active_loans = [_row_to_loan_dict(r, include_live_fine=True) for r in active_rows]
+        recent_history = [_row_to_loan_dict(r, include_live_fine=False) for r in history_rows]
+
+        return {
+            "nim": nim_clean,
+            "registered": len(active_loans) > 0,
+            "active_loans": active_loans,
+            "recent_history": recent_history,
+            "server_now": now_local().isoformat(sep=" "),
+            "server_date": now_local().date().isoformat(),
+        }
+
+
+def return_local_loan(
+    loan_id: int,
+    returned_by: str,
+    fine_paid: bool = False,
+    notes: str = "",
+    return_dt: datetime | None = None,
+    db_path: Path | None = None,
+) -> tuple[bool, str, dict | None]:
+    ensure_db_initialized(db_path)
+    now_dt = (return_dt or now_local()).replace(microsecond=0)
+    with get_connection(db_path) as conn:
+        row = conn.execute("SELECT * FROM loans WHERE id = ?", (loan_id,)).fetchone()
+        if not row:
+            return False, "Data peminjaman tidak ditemukan.", None
+        if row["status"] == "RETURNED":
+            return False, "Buku ini sudah pernah dikembalikan.", None
+
+        due_d = parse_date(row["due_date"])
+        fine_info = calculate_fine(due_d, now_dt.date())
+        fine_amount = fine_info["fine_amount"]
+
+        if fine_amount > 0 and not fine_paid:
+            return (
+                False,
+                f"Terdapat denda sebesar Rp {fine_amount:,}. Harap bayar & konfirmasi pembayaran denda terlebih dahulu.".replace(",", "."),
+                None,
+            )
+
+        now_str = now_dt.isoformat(sep=" ")
+        paid_flag = 1
+        paid_at = now_str if fine_amount > 0 else None
+        merged_notes = row["notes"]
+        if notes.strip():
+            merged_notes = f"{merged_notes} | {notes.strip()}".strip(" |")
+
+        conn.execute(
+            """
+            UPDATE loans
+            SET returned_at = ?,
+                status = 'RETURNED',
+                calendar_late_days = ?,
+                chargeable_late_days = ?,
+                fine_amount = ?,
+                fine_paid = ?,
+                fine_paid_at = ?,
+                notes = ?,
+                returned_by = ?
+            WHERE id = ?
+            """,
+            (
+                now_str,
+                fine_info["calendar_late_days"],
+                fine_info["chargeable_late_days"],
+                fine_amount,
+                paid_flag,
+                paid_at,
+                merged_notes,
+                returned_by,
+                loan_id,
+            ),
+        )
+        updated = conn.execute("SELECT * FROM loans WHERE id = ?", (loan_id,)).fetchone()
+        return True, "Pengembalian buku berhasil diproses.", _row_to_loan_dict(updated, include_live_fine=True)
+
+
+def create_opac_external_return(
+    nim: str,
+    borrower_name: str,
+    book_code: str,
+    book_title: str,
+    due_date_str: str,
+    returned_by: str,
+    fine_paid: bool = False,
+    notes: str = "",
+    return_dt: datetime | None = None,
+    db_path: Path | None = None,
+) -> tuple[bool, str, dict | None]:
+    ensure_db_initialized(db_path)
+    nim_clean = nim.strip()
+    name_clean = borrower_name.strip()
+    code_clean = book_code.strip()
+    title_clean = book_title.strip()
+    notes_clean = notes.strip()
+
+    if not all([nim_clean, name_clean, code_clean, title_clean, due_date_str.strip()]):
+        return False, "NIM, Nama, Kode Buku, Nama Buku, dan Tanggal Pengembalian OPAC wajib diisi.", None
+
+    try:
+        due_d = parse_date(due_date_str)
+    except ValueError:
+        return False, "Format tanggal pengembalian OPAC tidak valid (gunakan YYYY-MM-DD).", None
+
+    now_dt = (return_dt or now_local()).replace(microsecond=0)
+    fine_info = calculate_fine(due_d, now_dt.date())
+    fine_amount = fine_info["fine_amount"]
+
+    if fine_amount > 0 and not fine_paid:
+        return (
+            False,
+            f"Terdapat denda keterlambatan sebesar Rp {fine_amount:,}. Harap bayar denda terlebih dahulu.".replace(",", "."),
+            None,
+        )
+
+    now_str = now_dt.isoformat(sep=" ")
+    paid_at = now_str if fine_amount > 0 else None
+
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO loans (
+                source, nim, borrower_name, book_code, book_title,
+                borrowed_at, due_date, returned_at, status,
+                calendar_late_days, chargeable_late_days, fine_amount,
+                fine_paid, fine_paid_at, notes, created_by, returned_by, created_at
+            )
+            VALUES (
+                'OPAC_EXTERNAL', ?, ?, ?, ?,
+                NULL, ?, ?, 'RETURNED',
+                ?, ?, ?,
+                1, ?, ?, ?, ?, ?
+            )
+            """,
+            (
+                nim_clean,
+                name_clean,
+                code_clean,
+                title_clean,
+                due_d.isoformat(),
+                now_str,
+                fine_info["calendar_late_days"],
+                fine_info["chargeable_late_days"],
+                fine_amount,
+                paid_at,
+                notes_clean,
+                returned_by,
+                returned_by,
+                now_str,
+            ),
+        )
+        row = conn.execute("SELECT * FROM loans WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return (
+            True,
+            "Pengembalian buku dari OPAC resmi berhasil dicatat.",
+            _row_to_loan_dict(row, include_live_fine=True),
+        )
+
+
+def list_loans(
+    search: str = "",
+    source: str = "ALL",
+    status: str = "ALL",
+    date_from: str = "",
+    date_to: str = "",
+    db_path: Path | None = None,
+) -> list[dict]:
+    ensure_db_initialized(db_path)
+    query = "SELECT * FROM loans WHERE 1=1"
+    params: list = []
+
+    if source in ("LOCAL_SYSTEM", "OPAC_EXTERNAL"):
+        query += " AND source = ?"
+        params.append(source)
+
+    if status in ("BORROWED", "RETURNED"):
+        query += " AND status = ?"
+        params.append(status)
+
+    if search.strip():
+        like = f"%{search.strip()}%"
+        query += " AND (nim LIKE ? OR borrower_name LIKE ? OR book_code LIKE ? OR book_title LIKE ?)"
+        params.extend([like, like, like, like])
+
+    if date_from.strip():
+        query += " AND substr(COALESCE(returned_at, borrowed_at, created_at), 1, 10) >= ?"
+        params.append(date_from.strip()[:10])
+
+    if date_to.strip():
+        query += " AND substr(COALESCE(returned_at, borrowed_at, created_at), 1, 10) <= ?"
+        params.append(date_to.strip()[:10])
+
+    query += " ORDER BY id DESC"
+
+    with get_connection(db_path) as conn:
+        rows = conn.execute(query, params).fetchall()
+        return [_row_to_loan_dict(r, include_live_fine=True) for r in rows]
+
+
+def get_dashboard_stats(db_path: Path | None = None) -> dict:
+    ensure_db_initialized(db_path)
+    today = now_local().date()
+    with get_connection(db_path) as conn:
+        all_rows = conn.execute("SELECT * FROM loans ORDER BY id DESC").fetchall()
+
+    loans = [_row_to_loan_dict(r, include_live_fine=True) for r in all_rows]
+
+    local_loans = [l for l in loans if l["source"] == "LOCAL_SYSTEM"]
+    local_active = [l for l in local_loans if l["status"] == "BORROWED"]
+    local_returned = [l for l in local_loans if l["status"] == "RETURNED"]
+    opac_returned = [l for l in loans if l["source"] == "OPAC_EXTERNAL" and l["status"] == "RETURNED"]
+
+    overdue_active_list = [l for l in local_active if l.get("live_fine", {}).get("is_late")]
+    active_estimated_fine = sum(l.get("live_fine", {}).get("fine_amount", 0) for l in overdue_active_list)
+
+    local_returned_late = [l for l in local_returned if l["chargeable_late_days"] > 0 or l["calendar_late_days"] > 0]
+    local_returned_ontime = [l for l in local_returned if l not in local_returned_late]
+
+    opac_returned_late = [l for l in opac_returned if l["chargeable_late_days"] > 0 or l["calendar_late_days"] > 0]
+    opac_returned_ontime = [l for l in opac_returned if l not in opac_returned_late]
+
+    local_fine_collected = sum(l["fine_amount"] for l in local_returned)
+    opac_fine_collected = sum(l["fine_amount"] for l in opac_returned)
+    total_fine_collected = local_fine_collected + opac_fine_collected
+    total_chargeable_late_days = sum(l["chargeable_late_days"] for l in local_returned + opac_returned)
+
+    # 7-day daily activity series
+    daily_series = []
+    for offset in range(6, -1, -1):
+        d = (today - timedelta(days=offset)).isoformat()
+        borrowed_count = sum(
+            1 for l in local_loans if l["borrowed_at"] and l["borrowed_at"][:10] == d
+        )
+        local_ret_count = sum(
+            1 for l in local_returned if l["returned_at"] and l["returned_at"][:10] == d
+        )
+        opac_ret_count = sum(
+            1 for l in opac_returned if l["returned_at"] and l["returned_at"][:10] == d
+        )
+        fines_day = sum(
+            l["fine_amount"]
+            for l in local_returned + opac_returned
+            if l["returned_at"] and l["returned_at"][:10] == d
+        )
+        daily_series.append(
+            {
+                "date": d,
+                "label": d[5:],
+                "borrowed_local": borrowed_count,
+                "returned_local": local_ret_count,
+                "returned_opac": opac_ret_count,
+                "fines": fines_day,
+            }
+        )
+
+    return {
+        "server_now": now_local().isoformat(sep=" "),
+        "server_date": today.isoformat(),
+        "local_stats": {
+            "total_loans": len(local_loans),
+            "active_loans": len(local_active),
+            "overdue_active": len(overdue_active_list),
+            "returned_total": len(local_returned),
+            "returned_ontime": len(local_returned_ontime),
+            "returned_late": len(local_returned_late),
+        },
+        "opac_stats": {
+            "returned_total": len(opac_returned),
+            "returned_ontime": len(opac_returned_ontime),
+            "returned_late": len(opac_returned_late),
+        },
+        "fine_stats": {
+            "total_collected": total_fine_collected,
+            "local_collected": local_fine_collected,
+            "opac_collected": opac_fine_collected,
+            "active_estimated_fine": active_estimated_fine,
+            "total_chargeable_late_days": total_chargeable_late_days,
+            "fine_per_day": 500,
+            "exempt_days_label": "Jumat, Sabtu, Minggu",
+        },
+        "overdue_active_list": overdue_active_list[:15],
+        "recent_activities": loans[:10],
+        "daily_series": daily_series,
+    }
