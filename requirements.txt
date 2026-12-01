@@ -1,1 +1,2 @@
 # BookCycle menggunakan pustaka standar Python (tanpa dependensi eksternal)
+libsql-client>=0.3.1
