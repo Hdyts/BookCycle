@@ -96,6 +96,10 @@
           <span class="nav-icon">↩️</span>
           <span>Pengembalian Buku</span>
         </button>
+        <button class="nav-item" data-view="renew">
+          <span class="nav-icon">🔄</span>
+          <span>Perpanjangan Buku</span>
+        </button>
         <button class="nav-item" data-view="history">
           <span class="nav-icon">🗂️</span>
           <span>Riwayat & Ekspor Excel</span>
@@ -229,6 +233,7 @@
                 <div class="quick-actions-row">
                   <button class="btn btn-primary btn-sm" data-goto="borrow">+ Catat Peminjaman</button>
                   <button class="btn btn-outline btn-sm" data-goto="return">↩ Proses Pengembalian</button>
+                  <button class="btn btn-outline btn-sm" data-goto="renew">🔄 Perpanjang Buku</button>
                 </div>
                 <div class="stat-foot">Catat sirkulasi tanpa menunggu OPAC pulih</div>
               </div>
@@ -444,6 +449,94 @@
               <span class="badge badge-green">Selesai</span>
             </div>
             <div id="return-success-body"></div>
+          </div>
+        </section>
+
+        <!-- VIEW 3B: PERPANJANGAN BUKU -->
+        <section id="view-renew" class="view-section hidden">
+          <div class="card mb-16">
+            <div class="card-header">
+              <h4>Langkah 1: Cek NIM Peminjam</h4>
+              <span class="muted">Periksa apakah NIM terdaftar pada peminjaman aktif di sistem ini</span>
+            </div>
+            <form id="renew-lookup-form" class="lookup-bar">
+              <input type="text" id="renew-lookup-nim-input" placeholder="Masukkan NIM peminjam lalu tekan Enter atau klik Cek NIM..." required>
+              <button type="submit" class="btn btn-primary">Cek NIM</button>
+              <button type="button" id="reset-renew-btn" class="btn btn-outline">Reset</button>
+            </form>
+          </div>
+
+          <!-- State A: NIM terdaftar di sistem ini -->
+          <div id="renew-registered-panel" class="hidden">
+            <div class="alert alert-success mb-16" id="renew-registered-banner"></div>
+            <div id="renew-registered-loans-list" class="loans-cards-stack"></div>
+          </div>
+
+          <!-- State B: NIM TIDAK terdaftar -> Form isi data untuk perpanjangan 7 hari -->
+          <div id="renew-unregistered-panel" class="hidden">
+            <div class="alert alert-info mb-16">
+              <strong>NIM belum terdaftar pada peminjaman aktif di sistem ini.</strong><br>
+              Silakan lengkapi data peminjaman di bawah ini (NIM, Nama Peminjam, Kode Buku, dan Judul Buku). Sistem akan langsung mencatat dan memperpanjang durasi peminjaman selama <strong>7 hari</strong>.
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h4>Form Perpanjangan Buku (Belum Terdaftar di Sistem)</h4>
+                <span class="badge badge-indigo">Perpanjangan Otomatis: +7 Hari</span>
+              </div>
+              <form id="renew-unregistered-form" class="form-stack">
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="renew-nim">NIM *</label>
+                    <input type="text" id="renew-nim" placeholder="Contoh: 2305110042" required>
+                  </div>
+                  <div class="form-group">
+                    <label for="renew-name">Nama Peminjam *</label>
+                    <input type="text" id="renew-name" placeholder="Nama lengkap peminjam" required>
+                  </div>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label for="renew-book-code">Kode Buku *</label>
+                    <input type="text" id="renew-book-code" placeholder="Contoh: BK-0012 / 005.13" required>
+                  </div>
+                  <div class="form-group">
+                    <label for="renew-book-title">Judul Buku *</label>
+                    <input type="text" id="renew-book-title" placeholder="Judul lengkap buku" required>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label for="renew-notes">Catatan (Opsional)</label>
+                  <input type="text" id="renew-notes" placeholder="Keterangan tambahan perpanjangan">
+                </div>
+
+                <div class="schedule-preview">
+                  <div>
+                    <span class="muted">Waktu Perpanjangan (Realtime)</span>
+                    <strong id="renew-preview-start">-</strong>
+                  </div>
+                  <div class="arrow-sep">→</div>
+                  <div>
+                    <span class="muted">Batas Pengembalian Baru (+7 Hari)</span>
+                    <strong id="renew-preview-due" class="text-indigo">-</strong>
+                  </div>
+                </div>
+
+                <div id="renew-unregistered-error" class="alert alert-danger hidden"></div>
+                <button type="submit" class="btn btn-primary">Simpan &amp; Perpanjang (7 Hari)</button>
+              </form>
+            </div>
+          </div>
+
+          <!-- Renew completion receipt -->
+          <div id="renew-success-panel" class="card hidden mt-16">
+            <div class="card-header">
+              <h4>Perpanjangan Berhasil Diproses</h4>
+              <span class="badge badge-green">Diperpanjang +7 Hari</span>
+            </div>
+            <div id="renew-success-body"></div>
           </div>
         </section>
 

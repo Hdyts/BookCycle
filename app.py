@@ -15,6 +15,7 @@ from db import (
     change_user_password,
     create_local_loan,
     create_opac_external_return,
+    create_renewal_for_unregistered,
     create_user,
     delete_session,
     ensure_db_initialized,
@@ -24,6 +25,7 @@ from db import (
     list_loans,
     list_users,
     lookup_active_loans_by_nim,
+    renew_local_loan,
     return_local_loan,
 )
 from excel_export import build_excel_workbook
@@ -318,6 +320,27 @@ def _handle_post(environ: dict, start_response, path: str) -> list[bytes]:
             notes=str(body.get("notes", "")),
         )
         return _json_response(start_response, 200 if ok else 400, {"ok": ok, "message": msg, "loan": loan})
+
+    m_renew = re.fullmatch(r"/api/loans/(\d+)/renew", path)
+    if m_renew:
+        loan_id = int(m_renew.group(1))
+        ok, msg, loan = renew_local_loan(
+            loan_id=loan_id,
+            renewed_by=user["username"],
+            notes=str(body.get("notes", "")),
+        )
+        return _json_response(start_response, 200 if ok else 400, {"ok": ok, "message": msg, "loan": loan})
+
+    if path == "/api/loans/renew-unregistered":
+        ok, msg, loan = create_renewal_for_unregistered(
+            nim=str(body.get("nim", "")),
+            borrower_name=str(body.get("borrower_name", "")),
+            book_code=str(body.get("book_code", "")),
+            book_title=str(body.get("book_title", "")),
+            renewed_by=user["username"],
+            notes=str(body.get("notes", "")),
+        )
+        return _json_response(start_response, 201 if ok else 400, {"ok": ok, "message": msg, "loan": loan})
 
     if path == "/api/returns/opac":
         ok, msg, loan = create_opac_external_return(

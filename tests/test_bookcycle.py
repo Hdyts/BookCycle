@@ -373,6 +373,144 @@ class TestBookCycleAPI(unittest.TestCase):
                 else:
                     os.environ["ADMIN_PASSWORD"] = prev_pass
 
+    def test_loan_renewal_registered_and_unregistered(self):
+        opener = self._new_opener()
+        status, _, _ = self._req(opener, "POST", "/api/login", {"username": "admin", "password": "admin123"})
+        self.assertEqual(status, 200)
+
+        # 1. Create a loan for registered NIM
+        status, raw, _ = self._req(
+            opener,
+            "POST",
+            "/api/loans",
+            {
+                "nim": "2305110099",
+                "borrower_name": "Budi Santoso",
+                "book_code": "BK-201",
+                "book_title": "Algoritma Pemrograman",
+            },
+        )
+        self.assertEqual(status, 201)
+        loan = json.loads(raw)["loan"]
+        orig_due = date.fromisoformat(loan["due_date"])
+
+        # 2. Lookup NIM -> registered=True
+        status, raw, _ = self._req(opener, "GET", "/api/loans/lookup?nim=2305110099")
+        self.assertEqual(status, 200)
+        lookup_data = json.loads(raw)
+        self.assertTrue(lookup_data["registered"])
+
+        # 3. Renew registered loan (+7 days)
+        status, raw, _ = self._req(
+            opener,
+            "POST",
+            f"/api/loans/{loan['id']}/renew",
+            {"notes": "Perpanjangan pertama"},
+        )
+        self.assertEqual(status, 200)
+        renewed = json.loads(raw)["loan"]
+        self.assertEqual(renewed["renewal_count"], 1)
+        self.assertEqual(date.fromisoformat(renewed["due_date"]), date.fromordinal(orig_due.toordinal() + 7))
+
+        # 4. Lookup unregistered NIM -> registered=False
+        status, raw, _ = self._req(opener, "GET", "/api/loans/lookup?nim=2305118888")
+        self.assertEqual(status, 200)
+        self.assertFalse(json.loads(raw)["registered"])
+
+        # 5. Renew unregistered NIM by filling required fields -> 201, +7 days
+        status, raw, _ = self._req(
+            opener,
+            "POST",
+            "/api/loans/renew-unregistered",
+            {
+                "nim": "2305118888",
+                "borrower_name": "Citra Lestari",
+                "book_code": "BK-305",
+                "book_title": "Jaringan Komputer",
+            },
+        )
+        self.assertEqual(status, 201)
+        unreg_loan = json.loads(raw)["loan"]
+        self.assertEqual(unreg_loan["status"], "BORROWED")
+        self.assertEqual(unreg_loan["renewal_count"], 1)
+
+        # Now NIM 2305118888 should be registered in active loans
+        status, raw, _ = self._req(opener, "GET", "/api/loans/lookup?nim=2305118888")
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(raw)["registered"])
+
+    def test_non_destructive_migration_preserves_data(self):
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            old_db = Path(tmp) / "legacy.db"
+            conn = sqlite3.connect(str(old_db))
+            conn.executescript(
+                """
+                CREATE TABLE users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL UNIQUE,
+                    full_name TEXT NOT NULL,
+                    role TEXT NOT NULL DEFAULT 'petugas',
+                    password_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE sessions (
+                    token TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL
+                );
+                CREATE TABLE loans (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    source TEXT NOT NULL CHECK (source IN ('LOCAL_SYSTEM', 'OPAC_EXTERNAL')),
+                    nim TEXT NOT NULL,
+                    borrower_name TEXT NOT NULL,
+                    book_code TEXT NOT NULL,
+                    book_title TEXT NOT NULL,
+                    borrowed_at TEXT,
+                    due_date TEXT NOT NULL,
+                    returned_at TEXT,
+                    status TEXT NOT NULL CHECK (status IN ('BORROWED', 'RETURNED')),
+                    calendar_late_days INTEGER NOT NULL DEFAULT 0,
+                    chargeable_late_days INTEGER NOT NULL DEFAULT 0,
+                    fine_amount INTEGER NOT NULL DEFAULT 0,
+                    fine_paid INTEGER NOT NULL DEFAULT 0,
+                    fine_paid_at TEXT,
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_by TEXT NOT NULL,
+                    returned_by TEXT,
+                    created_at TEXT NOT NULL
+                );
+                INSERT INTO loans (
+                    source, nim, borrower_name, book_code, book_title,
+                    borrowed_at, due_date, status, notes, created_by, created_at
+                ) VALUES (
+                    'LOCAL_SYSTEM', '2305110007', 'Dina', 'BK-007', 'Basis Data',
+                    '2026-12-01 10:00:00', '2026-12-08', 'BORROWED', '', 'admin', '2026-12-01 10:00:00'
+                );
+                """
+            )
+            conn.commit()
+            conn.close()
+
+            # Run init_db on existing legacy database
+            db_module.init_db(old_db)
+
+            # Verify existing data is preserved and can be looked up & renewed
+            lookup = db_module.lookup_active_loans_by_nim("2305110007", db_path=old_db)
+            self.assertTrue(lookup["registered"])
+            self.assertEqual(len(lookup["active_loans"]), 1)
+            self.assertEqual(lookup["active_loans"][0]["book_title"], "Basis Data")
+            self.assertEqual(lookup["active_loans"][0]["renewal_count"], 0)
+
+            ok, _, renewed = db_module.renew_local_loan(
+                lookup["active_loans"][0]["id"], renewed_by="admin", db_path=old_db
+            )
+            self.assertTrue(ok)
+            self.assertEqual(renewed["due_date"], "2026-12-15")
+            self.assertEqual(renewed["renewal_count"], 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

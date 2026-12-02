@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from fines import calculate_due_date, calculate_fine, now_local, parse_date
+from fines import LOAN_DURATION_DAYS, calculate_due_date, calculate_fine, now_local, parse_date
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent / "bookcycle.db"
 TMP_DB_PATH = Path("/tmp/bookcycle.db")
@@ -211,7 +211,9 @@ def init_db(db_path: Path | None = None) -> None:
                 notes TEXT NOT NULL DEFAULT '',
                 created_by TEXT NOT NULL,
                 returned_by TEXT,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                renewal_count INTEGER NOT NULL DEFAULT 0,
+                last_renewed_at TEXT
             );
 
             CREATE INDEX IF NOT EXISTS idx_loans_nim_status ON loans(nim, status);
@@ -220,6 +222,12 @@ def init_db(db_path: Path | None = None) -> None:
             """
         )
 
+        # Migrasi non-destruktif untuk database yang sudah ada sebelumnya
+        existing_cols = {r["name"] for r in conn.execute("PRAGMA table_info(loans)").fetchall()}
+        if "renewal_count" not in existing_cols:
+            conn.execute("ALTER TABLE loans ADD COLUMN renewal_count INTEGER NOT NULL DEFAULT 0")
+        if "last_renewed_at" not in existing_cols:
+            conn.execute("ALTER TABLE loans ADD COLUMN last_renewed_at TEXT")
         # Hanya buat akun admin awal saat tabel users masih benar-benar kosong,
         # sehingga perubahan password dari dalam aplikasi tidak tertimpa saat cold start.
         total_users = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()["cnt"]
@@ -521,6 +529,131 @@ def lookup_active_loans_by_nim(nim: str, db_path: Path | None = None) -> dict:
             "server_now": now_local().isoformat(sep=" "),
             "server_date": now_local().date().isoformat(),
         }
+
+
+def renew_local_loan(
+    loan_id: int,
+    renewed_by: str,
+    notes: str = "",
+    renew_dt: datetime | None = None,
+    db_path: Path | None = None,
+) -> tuple[bool, str, dict | None]:
+    ensure_db_initialized(db_path)
+    now_dt = (renew_dt or now_local()).replace(microsecond=0)
+    today = now_dt.date()
+    now_str = now_dt.isoformat(sep=" ")
+
+    with get_connection(db_path) as conn:
+        row = conn.execute("SELECT * FROM loans WHERE id = ?", (loan_id,)).fetchone()
+        if not row:
+            return False, "Data peminjaman tidak ditemukan.", None
+        if row["status"] == "RETURNED":
+            return False, "Buku ini sudah dikembalikan dan tidak dapat diperpanjang.", None
+
+        old_due = parse_date(row["due_date"])
+        base_date = max(old_due, today)
+        new_due = base_date + timedelta(days=LOAN_DURATION_DAYS)
+        new_due_str = new_due.isoformat()
+        new_count = (row["renewal_count"] or 0) + 1
+
+        renew_log = f"[Perpanjangan #{new_count} oleh {renewed_by} pada {now_str}: {old_due.isoformat()} -> {new_due_str}]"
+        merged_notes = row["notes"] or ""
+        if notes.strip():
+            renew_log = f"{renew_log} ({notes.strip()})"
+        merged_notes = f"{merged_notes} | {renew_log}".strip(" |")
+
+        conn.execute(
+            """
+            UPDATE loans
+            SET due_date = ?,
+                renewal_count = ?,
+                last_renewed_at = ?,
+                notes = ?
+            WHERE id = ?
+            """,
+            (new_due_str, new_count, now_str, merged_notes, loan_id),
+        )
+        updated = conn.execute("SELECT * FROM loans WHERE id = ?", (loan_id,)).fetchone()
+        loan_dict = _row_to_loan_dict(updated, include_live_fine=True)
+        loan_dict["previous_due_date"] = old_due.isoformat()
+        return (
+            True,
+            f"Masa peminjaman berhasil diperpanjang {LOAN_DURATION_DAYS} hari hingga {new_due_str}.",
+            loan_dict,
+        )
+
+
+def create_renewal_for_unregistered(
+    nim: str,
+    borrower_name: str,
+    book_code: str,
+    book_title: str,
+    renewed_by: str,
+    notes: str = "",
+    renew_dt: datetime | None = None,
+    db_path: Path | None = None,
+) -> tuple[bool, str, dict | None]:
+    ensure_db_initialized(db_path)
+    nim_clean = nim.strip()
+    name_clean = borrower_name.strip()
+    code_clean = book_code.strip()
+    title_clean = book_title.strip()
+    notes_clean = notes.strip()
+
+    if not all([nim_clean, name_clean, code_clean, title_clean]):
+        return False, "NIM, Nama Peminjam, Kode Buku, dan Judul Buku wajib diisi.", None
+
+    now_dt = (renew_dt or now_local()).replace(microsecond=0)
+    due_d = calculate_due_date(now_dt)
+    now_str = now_dt.isoformat(sep=" ")
+    due_str = due_d.isoformat()
+
+    with get_connection(db_path) as conn:
+        dup = conn.execute(
+            """
+            SELECT id FROM loans
+            WHERE nim = ? AND book_code = ? AND status = 'BORROWED'
+            """,
+            (nim_clean, code_clean),
+        ).fetchone()
+        if dup:
+            return (
+                False,
+                f"NIM {nim_clean} sudah memiliki peminjaman aktif untuk kode buku {code_clean}. Silakan cek NIM untuk memperpanjang.",
+                None,
+            )
+
+        renew_log = f"[Perpanjangan baru (belum terdaftar sebelumnya) oleh {renewed_by} pada {now_str} -> {due_str}]"
+        merged_notes = f"{renew_log} ({notes_clean})" if notes_clean else renew_log
+
+        cur = conn.execute(
+            """
+            INSERT INTO loans (
+                source, nim, borrower_name, book_code, book_title,
+                borrowed_at, due_date, status, notes, created_by, created_at,
+                renewal_count, last_renewed_at
+            )
+            VALUES ('LOCAL_SYSTEM', ?, ?, ?, ?, ?, ?, 'BORROWED', ?, ?, ?, 1, ?)
+            """,
+            (
+                nim_clean,
+                name_clean,
+                code_clean,
+                title_clean,
+                now_str,
+                due_str,
+                merged_notes,
+                renewed_by,
+                now_str,
+                now_str,
+            ),
+        )
+        row = conn.execute("SELECT * FROM loans WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return (
+            True,
+            f"Data peminjaman dicatat & diperpanjang {LOAN_DURATION_DAYS} hari hingga {due_str}.",
+            _row_to_loan_dict(row, include_live_fine=True),
+        )
 
 
 def return_local_loan(

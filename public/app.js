@@ -100,14 +100,22 @@
     due.setDate(due.getDate() + 7);
     const startEl = $("borrow-preview-start");
     const dueEl = $("borrow-preview-due");
+    const startText = `${now.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })} (${timeFmt})`;
+    const dueText = due.toLocaleDateString("id-ID", {
+      weekday: "long",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
     if (startEl && dueEl) {
-      startEl.textContent = `${now.toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })} (${timeFmt})`;
-      dueEl.textContent = due.toLocaleDateString("id-ID", {
-        weekday: "long",
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      });
+      startEl.textContent = startText;
+      dueEl.textContent = dueText;
+    }
+    const renewStartEl = $("renew-preview-start");
+    const renewDueEl = $("renew-preview-due");
+    if (renewStartEl && renewDueEl) {
+      renewStartEl.textContent = startText;
+      renewDueEl.textContent = dueText;
     }
   }
 
@@ -146,6 +154,10 @@
     return: {
       title: "Pengembalian Buku",
       subtitle: "Cek NIM peminjam atau catat pengembalian dari stempel OPAC resmi dengan hitung denda otomatis",
+    },
+    renew: {
+      title: "Perpanjangan Buku",
+      subtitle: "Cek NIM peminjam untuk memperpanjang durasi peminjaman buku selama 7 hari",
     },
     history: {
       title: "Riwayat Transaksi & Ekspor Excel",
@@ -629,6 +641,178 @@
     }
   }
 
+  // --- Renew Flow ---
+  function computeExtendedDueDateStr(currentDueStr, serverDateStr) {
+    const baseStr = currentDueStr && serverDateStr && currentDueStr > serverDateStr ? currentDueStr : (serverDateStr || currentDueStr);
+    const d = new Date(baseStr.slice(0, 10) + "T00:00:00");
+    if (Number.isNaN(d.getTime())) return "-";
+    d.setDate(d.getDate() + 7);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function resetRenewPanels() {
+    $("renew-registered-panel").classList.add("hidden");
+    $("renew-unregistered-panel").classList.add("hidden");
+    $("renew-success-panel").classList.add("hidden");
+    $("renew-registered-loans-list").innerHTML = "";
+    $("renew-unregistered-form").reset();
+    $("renew-unregistered-error").classList.add("hidden");
+  }
+
+  function goToRenewWithNim(nim) {
+    switchView("renew");
+    $("renew-lookup-nim-input").value = nim;
+    performRenewLookup(nim);
+  }
+
+  async function performRenewLookup(nim) {
+    resetRenewPanels();
+    try {
+      const data = await apiFetch(`/api/loans/lookup?nim=${encodeURIComponent(nim)}`);
+      if (data.registered && data.active_loans.length > 0) {
+        renderRenewRegisteredLoans(data);
+      } else {
+        $("renew-unregistered-panel").classList.remove("hidden");
+        $("renew-nim").value = data.nim;
+        $("renew-name").focus();
+      }
+    } catch (err) {
+      showToast(err.message, "error");
+    }
+  }
+
+  function renderRenewRegisteredLoans(data) {
+    $("renew-registered-panel").classList.remove("hidden");
+    const count = data.active_loans.length;
+    $("renew-registered-banner").innerHTML = `
+      <strong>NIM ${escapeHtml(data.nim)} terdaftar di sistem ini!</strong>
+      Ditemukan <strong>${count}</strong> peminjaman aktif. Klik <strong>Perpanjang (7 Hari)</strong> pada buku yang ingin diperpanjang.
+    `;
+
+    const listEl = $("renew-registered-loans-list");
+    listEl.innerHTML = data.active_loans
+      .map((loan) => {
+        const renewCount = Number(loan.renewal_count || 0);
+        const newDueStr = computeExtendedDueDateStr(loan.due_date, data.server_date);
+        return `
+          <div class="loan-return-card" data-loan-id="${loan.id}">
+            <div class="loan-return-head">
+              <div>
+                <span class="badge badge-indigo">Terdaftar di Sistem Lokal · ID #${loan.id}</span>
+                ${renewCount > 0 ? `<span class="badge badge-teal">Diperpanjang ${renewCount}x</span>` : ""}
+                <h4 style="margin-top:6px;">${escapeHtml(loan.book_title)} <span class="muted">(${escapeHtml(loan.book_code)})</span></h4>
+              </div>
+              <span class="badge badge-blue">Sedang Dipinjam</span>
+            </div>
+
+            <div class="loan-meta-grid">
+              <div class="meta-item">
+                <span>Peminjam</span>
+                <strong>${escapeHtml(loan.borrower_name)} (${escapeHtml(loan.nim)})</strong>
+              </div>
+              <div class="meta-item">
+                <span>Waktu Peminjaman</span>
+                <strong>${escapeHtml(loan.borrowed_at || "-")}</strong>
+              </div>
+              <div class="meta-item">
+                <span>Batas Kembali Saat Ini</span>
+                <strong>${escapeHtml(formatDateID(loan.due_date))} (${escapeHtml(loan.due_date)})</strong>
+              </div>
+              <div class="meta-item">
+                <span>Batas Kembali Baru (+7 Hari)</span>
+                <strong class="text-indigo">${escapeHtml(formatDateID(newDueStr))} (${escapeHtml(newDueStr)})</strong>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px;">
+              <input type="text" class="reg-renew-notes" data-loan-id="${loan.id}" placeholder="Catatan perpanjangan (opsional)" style="max-width:420px;">
+              <button type="button" class="btn btn-primary reg-renew-submit-btn" data-loan-id="${loan.id}">
+                Perpanjang (7 Hari)
+              </button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    listEl.querySelectorAll(".reg-renew-submit-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const lid = btn.dataset.loanId;
+        const notesInput = listEl.querySelector(`.reg-renew-notes[data-loan-id="${lid}"]`);
+        try {
+          const res = await apiFetch(`/api/loans/${lid}/renew`, {
+            method: "POST",
+            body: JSON.stringify({
+              notes: notesInput ? notesInput.value.trim() : "",
+            }),
+          });
+          showToast("Perpanjangan buku berhasil (+7 hari)!", "success");
+          showRenewSuccess(res.loan, res.message);
+          // Refresh lookup so updated due_date and renewal_count are reflected
+          performRenewLookupKeepSuccess(data.nim, res.loan, res.message);
+        } catch (err) {
+          showToast(err.message, "error");
+        }
+      });
+    });
+  }
+
+  async function performRenewLookupKeepSuccess(nim, loan, message) {
+    try {
+      const data = await apiFetch(`/api/loans/lookup?nim=${encodeURIComponent(nim)}`);
+      if (data.registered && data.active_loans.length > 0) {
+        renderRenewRegisteredLoans(data);
+      }
+      showRenewSuccess(loan, message);
+    } catch (_) {}
+  }
+
+  function showRenewSuccess(loan, message) {
+    $("renew-success-panel").classList.remove("hidden");
+    $("renew-success-body").innerHTML = `
+      <div class="alert alert-success mb-16">${escapeHtml(message)}</div>
+      <div class="receipt-grid">
+        <span class="lbl">ID Transaksi</span><span class="val">#${escapeHtml(loan.id)}</span>
+        <span class="lbl">NIM / Nama</span><span class="val">${escapeHtml(loan.nim)} — ${escapeHtml(loan.borrower_name)}</span>
+        <span class="lbl">Buku</span><span class="val">${escapeHtml(loan.book_code)} — ${escapeHtml(loan.book_title)}</span>
+        ${loan.previous_due_date ? `<span class="lbl">Batas Kembali Sebelumnya</span><span class="val">${escapeHtml(formatDateID(loan.previous_due_date))} (${escapeHtml(loan.previous_due_date)})</span>` : ""}
+        <span class="lbl">Batas Kembali Baru (+7 Hari)</span><span class="val text-indigo">${escapeHtml(formatDateID(loan.due_date))} (${escapeHtml(loan.due_date)})</span>
+        <span class="lbl">Total Perpanjangan</span><span class="val">${escapeHtml(loan.renewal_count || 1)} kali</span>
+        <span class="lbl">Waktu Diproses</span><span class="val">${escapeHtml(loan.last_renewed_at || "-")}</span>
+      </div>
+    `;
+  }
+
+  async function handleRenewUnregisteredSubmit(e) {
+    e.preventDefault();
+    $("renew-unregistered-error").classList.add("hidden");
+
+    const payload = {
+      nim: $("renew-nim").value.trim(),
+      borrower_name: $("renew-name").value.trim(),
+      book_code: $("renew-book-code").value.trim(),
+      book_title: $("renew-book-title").value.trim(),
+      notes: $("renew-notes").value.trim(),
+    };
+
+    try {
+      const res = await apiFetch("/api/loans/renew-unregistered", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      showToast("Data dicatat & masa peminjaman diperpanjang 7 hari!", "success");
+      $("renew-unregistered-panel").classList.add("hidden");
+      $("renew-unregistered-form").reset();
+      showRenewSuccess(res.loan, res.message);
+    } catch (err) {
+      $("renew-unregistered-error").textContent = err.message;
+      $("renew-unregistered-error").classList.remove("hidden");
+    }
+  }
+
   // --- History & Export ---
   function getHistoryFilterParams() {
     const params = new URLSearchParams();
@@ -689,7 +873,10 @@
               <td>
                 ${
                   isActive
-                    ? `<button class="btn btn-outline btn-sm hist-return-btn" data-nim="${escapeHtml(loan.nim)}">Kembalikan</button>`
+                    ? `<div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <button class="btn btn-outline btn-sm hist-renew-btn" data-nim="${escapeHtml(loan.nim)}">Perpanjang</button>
+                        <button class="btn btn-outline btn-sm hist-return-btn" data-nim="${escapeHtml(loan.nim)}">Kembalikan</button>
+                      </div>`
                     : `<span class="muted">Selesai</span>`
                 }
               </td>
@@ -697,6 +884,10 @@
           `;
         })
         .join("");
+
+      tbody.querySelectorAll(".hist-renew-btn").forEach((btn) => {
+        btn.addEventListener("click", () => goToRenewWithNim(btn.dataset.nim));
+      });
 
       tbody.querySelectorAll(".hist-return-btn").forEach((btn) => {
         btn.addEventListener("click", () => goToReturnWithNim(btn.dataset.nim));
@@ -854,6 +1045,20 @@
     $("opac-due-date").addEventListener("input", updateOpacFinePreview);
     $("opac-fine-paid-checkbox").addEventListener("change", updateOpacSubmitButton);
     $("opac-return-form").addEventListener("submit", handleOpacReturnSubmit);
+
+    $("renew-lookup-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const nim = $("renew-lookup-nim-input").value.trim();
+      if (nim) performRenewLookup(nim);
+    });
+
+    $("reset-renew-btn").addEventListener("click", () => {
+      $("renew-lookup-nim-input").value = "";
+      resetRenewPanels();
+      $("renew-lookup-nim-input").focus();
+    });
+
+    $("renew-unregistered-form").addEventListener("submit", handleRenewUnregisteredSubmit);
 
     $("filter-apply-btn").addEventListener("click", loadHistory);
     $("filter-search").addEventListener("keydown", (e) => {
