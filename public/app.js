@@ -133,6 +133,13 @@
     $("sidebar-user-role").textContent = user.role;
     $("sidebar-avatar").textContent = (user.full_name || user.username || "P").charAt(0).toUpperCase();
 
+    if ($("profile-fullname")) $("profile-fullname").textContent = user.full_name;
+    if ($("profile-role")) $("profile-role").textContent = user.role;
+    if ($("profile-username")) $("profile-username").textContent = user.username;
+    if ($("profile-avatar")) {
+      $("profile-avatar").textContent = (user.full_name || user.username || "P").charAt(0).toUpperCase();
+    }
+
     if (user.role === "admin") {
       $("admin-users-card").classList.remove("hidden");
     } else {
@@ -947,14 +954,24 @@
       const inp = $("login-password");
       const isPw = inp.type === "password";
       inp.type = isPw ? "text" : "password";
-      $("toggle-login-pw").textContent = isPw ? "Tutup" : "Lihat";
+      const icon = $("toggle-login-pw").querySelector(".material-symbols-outlined");
+      if (icon) {
+        icon.textContent = isPw ? "visibility_off" : "visibility";
+      } else {
+        $("toggle-login-pw").textContent = isPw ? "Tutup" : "Lihat";
+      }
     });
 
     $("toggle-reg-pw").addEventListener("click", () => {
       const inp = $("reg-password");
       const isPw = inp.type === "password";
       inp.type = isPw ? "text" : "password";
-      $("toggle-reg-pw").textContent = isPw ? "Tutup" : "Lihat";
+      const icon = $("toggle-reg-pw").querySelector(".material-symbols-outlined");
+      if (icon) {
+        icon.textContent = isPw ? "visibility_off" : "visibility";
+      } else {
+        $("toggle-reg-pw").textContent = isPw ? "Tutup" : "Lihat";
+      }
     });
 
     $("login-form").addEventListener("submit", async (e) => {
