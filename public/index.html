@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>BookCycle — Sistem Peminjaman & Pengembalian Buku Perpustakaan</title>
+  <title>BookCycle — Sistem Peminjaman &amp; Pengembalian Buku Perpustakaan</title>
   <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
   <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
 globalThis.tailwind = globalThis.tailwind || {};
@@ -106,8 +106,8 @@ globalThis.tailwind.config = {
   },
 };
 </script>
-  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&family=Outfit:wght@500;600;700&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&amp;family=Geist:wght@400;500;600;700&amp;family=Outfit:wght@500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body class="bg-surface text-on-surface font-body antialiased">
@@ -258,11 +258,11 @@ globalThis.tailwind.config = {
           </button>
           <button type="button" class="nav-item" data-view="history">
             <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
-            <span>Riwayat & Ekspor Excel</span>
+            <span>Riwayat &amp; Ekspor Excel</span>
           </button>
           <button type="button" class="nav-item" data-view="settings">
             <span class="material-symbols-outlined text-[20px]" aria-hidden="true">manage_accounts</span>
-            <span>Akun & Petugas</span>
+            <span>Akun &amp; Petugas</span>
           </button>
         </nav>
       </div>
@@ -326,7 +326,7 @@ globalThis.tailwind.config = {
           <!-- Group A: Sistem Ini -->
           <div class="flex flex-col gap-gutter-md">
             <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
-              <h2 class="font-headline text-headline-sm text-on-surface">1. Statistik Peminjaman & Pengembalian (Sistem Lokal)</h2>
+              <h2 class="font-headline text-headline-sm text-on-surface">1. Statistik Peminjaman &amp; Pengembalian (Sistem Lokal)</h2>
               <span role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-label-sm">
                 <span class="material-symbols-outlined text-[14px]" aria-hidden="true">dns</span>
                 <span>Sumber: Sistem Lokal (Pengganti OPAC)</span>
@@ -456,7 +456,7 @@ globalThis.tailwind.config = {
           <!-- Group C: Ringkasan Denda & Aksi Cepat -->
           <div class="flex flex-col gap-gutter-md">
             <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
-              <h2 class="font-headline text-headline-sm text-on-surface">3. Ringkasan Denda & Aksi Cepat Sirkulasi</h2>
+              <h2 class="font-headline text-headline-sm text-on-surface">3. Ringkasan Denda &amp; Aksi Cepat Sirkulasi</h2>
               <span role="status" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-warning-container text-on-warning-container font-label text-label-sm">
                 <span class="material-symbols-outlined text-[14px]" aria-hidden="true">info</span>
                 <span>Rp 500/hari · Jumat–Minggu Bebas Denda</span>
@@ -563,7 +563,7 @@ globalThis.tailwind.config = {
                 <thead>
                   <tr class="border-b border-outline-variant bg-surface-container-low">
                     <th scope="col" class="px-gutter-md py-3 font-label text-label-sm uppercase text-on-surface-variant">Sumber</th>
-                    <th scope="col" class="px-gutter-md py-3 font-label text-label-sm uppercase text-on-surface-variant">NIM & Nama</th>
+                    <th scope="col" class="px-gutter-md py-3 font-label text-label-sm uppercase text-on-surface-variant">NIM &amp; Nama</th>
                     <th scope="col" class="px-gutter-md py-3 font-label text-label-sm uppercase text-on-surface-variant">Buku</th>
                     <th scope="col" class="px-gutter-md py-3 font-label text-label-sm uppercase text-on-surface-variant">Batas Kembali</th>
                     <th scope="col" class="px-gutter-md py-3 font-label text-label-sm uppercase text-on-surface-variant">Status</th>
@@ -717,7 +717,7 @@ globalThis.tailwind.config = {
           <div id="return-opac-panel" class="hidden flex flex-col gap-gutter-md">
             <div class="alert alert-info">
               <strong>NIM tidak terdaftar pada peminjaman aktif di sistem ini.</strong><br>
-              Silakan lengkapi data pengembalian buku dari <strong>OPAC Resmi</strong> berdasarkan data peminjam & stempel batas pengembalian di dalam buku.
+              Silakan lengkapi data pengembalian buku dari <strong>OPAC Resmi</strong> berdasarkan data peminjam &amp; stempel batas pengembalian di dalam buku.
             </div>
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
@@ -781,7 +781,7 @@ globalThis.tailwind.config = {
                   <h3 class="font-headline text-headline-sm text-on-surface">Rincian Perhitungan Denda Otomatis</h3>
                 </header>
                 <div id="opac-breakdown-panel" class="receipt-placeholder">
-                  <p class="font-body text-body-sm text-on-surface-variant">Masukkan <strong>Tanggal Pengembalian di OPAC</strong> di sebelah kiri untuk melihat kalkulasi keterlambatan & total denda terhadap tanggal hari ini secara otomatis.</p>
+                  <p class="font-body text-body-sm text-on-surface-variant">Masukkan <strong>Tanggal Pengembalian di OPAC</strong> di sebelah kiri untuk melihat kalkulasi keterlambatan &amp; total denda terhadap tanggal hari ini secara otomatis.</p>
                 </div>
               </div>
             </div>
@@ -884,7 +884,7 @@ globalThis.tailwind.config = {
                 <div class="flex justify-end">
                   <button type="submit" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-2.5 rounded bg-primary text-on-primary font-label text-label-lg border border-primary hover:bg-on-primary-container transition-colors duration-state-change ease-state-change">
                     <span class="material-symbols-outlined text-[18px]" aria-hidden="true">autorenew</span>
-                    <span>Simpan & Perpanjang (7 Hari)</span>
+                    <span>Simpan &amp; Perpanjang (7 Hari)</span>
                   </button>
                 </div>
               </form>
@@ -907,7 +907,7 @@ globalThis.tailwind.config = {
             <div class="flex flex-wrap items-center justify-between gap-gutter-sm">
               <div class="flex items-center gap-gutter-sm">
                 <span class="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">filter_list</span>
-                <h2 class="font-headline text-headline-sm text-on-surface">Filter Data Transaksi & Ekspor Excel</h2>
+                <h2 class="font-headline text-headline-sm text-on-surface">Filter Data Transaksi &amp; Ekspor Excel</h2>
               </div>
               <button id="history-export-btn" type="button" class="inline-flex items-center gap-gutter-xs px-3 py-1.5 rounded bg-primary-container text-on-primary-container font-label text-label-sm border border-primary/20 hover:bg-primary hover:text-on-primary transition-colors duration-state-change ease-state-change">
                 <span class="material-symbols-outlined text-[16px]" aria-hidden="true">table_view</span>
@@ -916,11 +916,11 @@ globalThis.tailwind.config = {
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-12 gap-gutter-sm items-end">
-              <div class="md:col-span-2 flex flex-col gap-1">
+              <div class="md:col-span-3 flex flex-col gap-1">
                 <label for="filter-search" class="font-label text-label-sm text-on-surface-variant">Pencarian</label>
                 <div class="relative">
                   <span class="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true">search</span>
-                  <input type="text" id="filter-search" placeholder="NIM, Nama, Kode, Judul..." class="w-full pl-9 pr-3 py-2 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm focus:border-primary focus:ring-2 focus:ring-primary/20">
+                  <input type="text" id="filter-search" placeholder="Cari NIM, Nama, Kode, Judul..." class="w-full pl-9 pr-3 py-2 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm focus:border-primary focus:ring-2 focus:ring-primary/20">
                 </div>
               </div>
 
@@ -942,7 +942,7 @@ globalThis.tailwind.config = {
                 </select>
               </div>
 
-              <div class="md:col-span-2 flex flex-col gap-1">
+              <div class="md:col-span-1.5 md:col-span-2 flex flex-col gap-1">
                 <label for="filter-date-from" class="font-label text-label-sm text-on-surface-variant">Dari Tanggal</label>
                 <input type="date" id="filter-date-from" title="Dari tanggal" class="w-full px-3 py-2 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-mono text-mono-sm focus:border-primary focus:ring-2 focus:ring-primary/20">
               </div>
@@ -952,9 +952,9 @@ globalThis.tailwind.config = {
                 <input type="date" id="filter-date-to" title="Sampai tanggal" class="w-full px-3 py-2 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-mono text-mono-sm focus:border-primary focus:ring-2 focus:ring-primary/20">
               </div>
 
-              <div class="md:col-span-2 flex items-center gap-gutter-xs">
+              <div class="md:col-span-1 flex items-center gap-gutter-xs">
                 <button id="filter-apply-btn" type="button" class="flex-1 inline-flex items-center justify-center px-3 py-2 rounded bg-primary text-on-primary font-label text-label-sm border border-primary hover:bg-on-primary-container transition-colors duration-state-change ease-state-change">Terapkan</button>
-                <button id="filter-reset-btn" type="button" class="inline-flex items-center justify-center px-3 py-2 rounded bg-surface-container-lowest text-on-surface font-label text-label-sm border border-outline-variant hover:bg-surface-container-low transition-colors duration-state-change ease-state-change">Reset</button>
+                <button id="filter-reset-btn" type="button" class="inline-flex items-center justify-center px-2.5 py-2 rounded bg-surface-container-lowest text-on-surface font-label text-label-sm border border-outline-variant hover:bg-surface-container-low transition-colors duration-state-change ease-state-change">Reset</button>
               </div>
             </div>
           </div>
@@ -1046,4 +1046,61 @@ globalThis.tailwind.config = {
                 </span>
                 <div>
                   <h3 class="font-headline text-headline-sm text-on-surface">Manajemen Akun Petugas</h3>
-                  <p class="font-body text-body-sm text-
+                  <p class="font-body text-body-sm text-on-surface-variant">Tambahkan petugas layanan baru atau tinjau hak akses tim</p>
+                </div>
+              </header>
+
+              <form id="add-user-form" class="bg-surface-container-low border border-outline-variant rounded p-gutter-md flex flex-col gap-gutter-md">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                  <div class="flex flex-col gap-gutter-xs">
+                    <label for="new-user-username" class="font-label text-label-sm text-on-surface">Username</label>
+                    <input type="text" id="new-user-username" placeholder="petugas2" class="w-full px-3 py-2 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-mono text-mono-sm focus:border-primary focus:ring-2 focus:ring-primary/20" required>
+                  </div>
+                  <div class="flex flex-col gap-gutter-xs">
+                    <label for="new-user-fullname" class="font-label text-label-sm text-on-surface">Nama Lengkap</label>
+                    <input type="text" id="new-user-fullname" placeholder="Nama petugas" class="w-full px-3 py-2 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm focus:border-primary focus:ring-2 focus:ring-primary/20" required>
+                  </div>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                  <div class="flex flex-col gap-gutter-xs">
+                    <label for="new-user-password" class="font-label text-label-sm text-on-surface">Password</label>
+                    <input type="password" id="new-user-password" minlength="6" placeholder="Min. 6 karakter" class="w-full px-3 py-2 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm focus:border-primary focus:ring-2 focus:ring-primary/20" required>
+                  </div>
+                  <div class="flex flex-col gap-gutter-xs">
+                    <label for="new-user-role" class="font-label text-label-sm text-on-surface">Peran</label>
+                    <select id="new-user-role" class="w-full px-3 py-2 rounded border border-outline-variant bg-surface-container-lowest text-on-surface font-body text-body-sm focus:border-primary focus:ring-2 focus:ring-primary/20">
+                      <option value="petugas">Petugas</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="flex justify-end">
+                  <button type="submit" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-md py-2 rounded bg-primary text-on-primary font-label text-label-sm border border-primary hover:bg-on-primary-container transition-colors duration-state-change ease-state-change">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">person_add</span>
+                    <span>Tambah Petugas</span>
+                  </button>
+                </div>
+              </form>
+
+              <div class="w-full overflow-x-auto border border-outline-variant rounded">
+                <table class="data-table w-full border-collapse text-left">
+                  <thead>
+                    <tr class="border-b border-outline-variant bg-surface-container-low">
+                      <th scope="col" class="px-gutter-md py-3 font-label text-label-sm uppercase text-on-surface-variant">Username</th>
+                      <th scope="col" class="px-gutter-md py-3 font-label text-label-sm uppercase text-on-surface-variant">Nama</th>
+                      <th scope="col" class="px-gutter-md py-3 font-label text-label-sm uppercase text-on-surface-variant">Peran</th>
+                    </tr>
+                  </thead>
+                  <tbody id="users-table-body" class="divide-y divide-outline-variant"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
