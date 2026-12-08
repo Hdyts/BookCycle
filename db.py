@@ -228,6 +228,7 @@ def init_db(db_path: Path | None = None) -> None:
             conn.execute("ALTER TABLE loans ADD COLUMN renewal_count INTEGER NOT NULL DEFAULT 0")
         if "last_renewed_at" not in existing_cols:
             conn.execute("ALTER TABLE loans ADD COLUMN last_renewed_at TEXT")
+
         # Hanya buat akun admin awal saat tabel users masih benar-benar kosong,
         # sehingga perubahan password dari dalam aplikasi tidak tertimpa saat cold start.
         total_users = conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()["cnt"]
@@ -311,9 +312,8 @@ def authenticate_user(username: str, password: str, db_path: Path | None = None)
 def get_session_user(token: str | None, db_path: Path | None = None) -> dict | None:
     if not token:
         return None
-    signed_user = _verify_session_token(token)
-    if signed_user:
-        return signed_user
+    if "." in token and _verify_session_token(token) is None:
+        return None
 
     ensure_db_initialized(db_path)
     with get_connection(db_path) as conn:
@@ -534,6 +534,7 @@ def lookup_active_loans_by_nim(nim: str, db_path: Path | None = None) -> dict:
 def renew_local_loan(
     loan_id: int,
     renewed_by: str,
+    fine_paid: bool = False,
     notes: str = "",
     renew_dt: datetime | None = None,
     db_path: Path | None = None,
@@ -551,12 +552,29 @@ def renew_local_loan(
             return False, "Buku ini sudah dikembalikan dan tidak dapat diperpanjang.", None
 
         old_due = parse_date(row["due_date"])
+        fine_info = calculate_fine(old_due, today)
+        accrued_fine = fine_info["fine_amount"]
+
+        if accrued_fine > 0 and not fine_paid:
+            return (
+                False,
+                f"Buku ini sudah terlambat dengan denda sebesar Rp {accrued_fine:,}. Harap bayar & konfirmasi pembayaran denda terlebih dahulu sebelum memperpanjang.".replace(",", "."),
+                None,
+            )
+
         base_date = max(old_due, today)
         new_due = base_date + timedelta(days=LOAN_DURATION_DAYS)
         new_due_str = new_due.isoformat()
         new_count = (row["renewal_count"] or 0) + 1
 
-        renew_log = f"[Perpanjangan #{new_count} oleh {renewed_by} pada {now_str}: {old_due.isoformat()} -> {new_due_str}]"
+        total_cal_late = (row["calendar_late_days"] or 0) + fine_info["calendar_late_days"]
+        total_chg_late = (row["chargeable_late_days"] or 0) + fine_info["chargeable_late_days"]
+        total_fine = (row["fine_amount"] or 0) + accrued_fine
+        paid_flag = 1 if total_fine > 0 else (row["fine_paid"] or 0)
+        paid_at = now_str if accrued_fine > 0 else row["fine_paid_at"]
+
+        fine_note = f", denda telat lunas Rp {accrued_fine:,}".replace(",", ".") if accrued_fine > 0 else ""
+        renew_log = f"[Perpanjangan #{new_count} oleh {renewed_by} pada {now_str}: {old_due.isoformat()} -> {new_due_str}{fine_note}]"
         merged_notes = row["notes"] or ""
         if notes.strip():
             renew_log = f"{renew_log} ({notes.strip()})"
@@ -568,14 +586,31 @@ def renew_local_loan(
             SET due_date = ?,
                 renewal_count = ?,
                 last_renewed_at = ?,
+                calendar_late_days = ?,
+                chargeable_late_days = ?,
+                fine_amount = ?,
+                fine_paid = ?,
+                fine_paid_at = ?,
                 notes = ?
             WHERE id = ?
             """,
-            (new_due_str, new_count, now_str, merged_notes, loan_id),
+            (
+                new_due_str,
+                new_count,
+                now_str,
+                total_cal_late,
+                total_chg_late,
+                total_fine,
+                paid_flag,
+                paid_at,
+                merged_notes,
+                loan_id,
+            ),
         )
         updated = conn.execute("SELECT * FROM loans WHERE id = ?", (loan_id,)).fetchone()
         loan_dict = _row_to_loan_dict(updated, include_live_fine=True)
         loan_dict["previous_due_date"] = old_due.isoformat()
+        loan_dict["renewal_fine_paid"] = accrued_fine
         return (
             True,
             f"Masa peminjaman berhasil diperpanjang {LOAN_DURATION_DAYS} hari hingga {new_due_str}.",
@@ -685,8 +720,11 @@ def return_local_loan(
             )
 
         now_str = now_dt.isoformat(sep=" ")
+        total_cal_late = (row["calendar_late_days"] or 0) + fine_info["calendar_late_days"]
+        total_chg_late = (row["chargeable_late_days"] or 0) + fine_info["chargeable_late_days"]
+        total_fine = (row["fine_amount"] or 0) + fine_amount
         paid_flag = 1
-        paid_at = now_str if fine_amount > 0 else None
+        paid_at = now_str if fine_amount > 0 else row["fine_paid_at"]
         merged_notes = row["notes"]
         if notes.strip():
             merged_notes = f"{merged_notes} | {notes.strip()}".strip(" |")
@@ -707,9 +745,9 @@ def return_local_loan(
             """,
             (
                 now_str,
-                fine_info["calendar_late_days"],
-                fine_info["chargeable_late_days"],
-                fine_amount,
+                total_cal_late,
+                total_chg_late,
+                total_fine,
                 paid_flag,
                 paid_at,
                 merged_notes,
