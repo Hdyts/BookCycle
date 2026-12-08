@@ -327,6 +327,7 @@ def _handle_post(environ: dict, start_response, path: str) -> list[bytes]:
         ok, msg, loan = renew_local_loan(
             loan_id=loan_id,
             renewed_by=user["username"],
+            fine_paid=bool(body.get("fine_paid", False)),
             notes=str(body.get("notes", "")),
         )
         return _json_response(start_response, 200 if ok else 400, {"ok": ok, "message": msg, "loan": loan})
