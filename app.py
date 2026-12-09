@@ -25,6 +25,8 @@ from db import (
     list_loans,
     list_users,
     lookup_active_loans_by_nim,
+    lookup_master_book,
+    lookup_master_member,
     renew_local_loan,
     return_local_loan,
 )
@@ -186,6 +188,18 @@ def _handle_get(environ: dict, start_response, path: str, qs: dict) -> list[byte
         if not nim.strip():
             return _json_response(start_response, 400, {"error": "NIM wajib diisi untuk pencarian."})
         return _json_response(start_response, 200, lookup_active_loans_by_nim(nim))
+
+    if path == "/api/master/member":
+        nim = (qs.get("nim") or [""])[0]
+        if not nim.strip():
+            return _json_response(start_response, 400, {"error": "Parameter nim wajib diisi."})
+        return _json_response(start_response, 200, lookup_master_member(nim))
+
+    if path == "/api/master/book":
+        code = (qs.get("code") or [""])[0]
+        if not code.strip():
+            return _json_response(start_response, 400, {"error": "Parameter code wajib diisi."})
+        return _json_response(start_response, 200, lookup_master_book(code))
 
     if path == "/api/loans":
         search = (qs.get("search") or [""])[0]

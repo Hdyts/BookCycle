@@ -216,9 +216,26 @@ def init_db(db_path: Path | None = None) -> None:
                 last_renewed_at TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS opac_members (
+                nim TEXT PRIMARY KEY,
+                full_name TEXT NOT NULL,
+                member_type TEXT NOT NULL DEFAULT '',
+                inst_name TEXT NOT NULL DEFAULT '',
+                expire_date TEXT NOT NULL DEFAULT ''
+            );
+
+            CREATE TABLE IF NOT EXISTS opac_books (
+                book_code TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                call_number TEXT NOT NULL DEFAULT '',
+                authors TEXT NOT NULL DEFAULT ''
+            );
+
             CREATE INDEX IF NOT EXISTS idx_loans_nim_status ON loans(nim, status);
             CREATE INDEX IF NOT EXISTS idx_loans_source_status ON loans(source, status);
             CREATE INDEX IF NOT EXISTS idx_loans_created_at ON loans(created_at);
+            CREATE INDEX IF NOT EXISTS idx_opac_members_nim_lower ON opac_members(LOWER(nim));
+            CREATE INDEX IF NOT EXISTS idx_opac_books_code_lower ON opac_books(LOWER(book_code));
             """
         )
 
@@ -966,3 +983,58 @@ def get_dashboard_stats(db_path: Path | None = None) -> dict:
         "recent_activities": loans[:10],
         "daily_series": daily_series,
     }
+
+
+# --- Master Data Lookup (OPAC Members & Books) ---
+
+def lookup_master_member(nim: str, db_path: Path | None = None) -> dict:
+    ensure_db_initialized(db_path)
+    nim_clean = nim.strip()
+    if not nim_clean:
+        return {"found": False}
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT nim, full_name, member_type, inst_name, expire_date
+            FROM opac_members
+            WHERE LOWER(nim) = LOWER(?)
+            LIMIT 1
+            """,
+            (nim_clean,),
+        ).fetchone()
+        if not row:
+            return {"found": False, "nim": nim_clean}
+        return {
+            "found": True,
+            "nim": row["nim"],
+            "full_name": row["full_name"],
+            "member_type": row["member_type"],
+            "inst_name": row["inst_name"],
+            "expire_date": row["expire_date"],
+        }
+
+
+def lookup_master_book(book_code: str, db_path: Path | None = None) -> dict:
+    ensure_db_initialized(db_path)
+    code_clean = book_code.strip()
+    if not code_clean:
+        return {"found": False}
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT book_code, title, call_number, authors
+            FROM opac_books
+            WHERE LOWER(book_code) = LOWER(?)
+            LIMIT 1
+            """,
+            (code_clean,),
+        ).fetchone()
+        if not row:
+            return {"found": False, "book_code": code_clean}
+        return {
+            "found": True,
+            "book_code": row["book_code"],
+            "title": row["title"],
+            "call_number": row["call_number"],
+            "authors": row["authors"],
+        }

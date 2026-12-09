@@ -5,6 +5,9 @@
     user: null,
     currentView: "dashboard",
     opacFineInfo: null,
+    borrowAutofill: null,
+    opacAutofill: null,
+    renewAutofill: null,
   };
 
   // --- Helpers ---
@@ -341,6 +344,7 @@
       const loan = res.loan;
       showToast("Peminjaman berhasil dicatat (batas kembali 7 hari).", "success");
       $("borrow-form").reset();
+      state.borrowAutofill?.clearHints();
       $("borrow-receipt").innerHTML = `
         <div class="alert alert-success mb-16">${escapeHtml(res.message)}</div>
         <div class="receipt-grid">
@@ -373,6 +377,7 @@
     $("opac-breakdown-panel").innerHTML =
       '<p class="muted">Masukkan <strong>Tanggal Pengembalian di OPAC</strong> di sebelah kiri untuk melihat kalkulasi keterlambatan &amp; total denda terhadap tanggal hari ini secara otomatis.</p>';
     state.opacFineInfo = null;
+    state.opacAutofill?.clearHints();
     updateOpacSubmitButton();
   }
 
@@ -391,6 +396,7 @@
       } else {
         $("return-opac-panel").classList.remove("hidden");
         $("opac-nim").value = data.nim;
+        state.opacAutofill?.fetchMemberName();
         $("opac-name").focus();
       }
     } catch (err) {
@@ -667,6 +673,7 @@
     $("renew-registered-loans-list").innerHTML = "";
     $("renew-unregistered-form").reset();
     $("renew-unregistered-error").classList.add("hidden");
+    state.renewAutofill?.clearHints();
   }
 
   function goToRenewWithNim(nim) {
@@ -684,6 +691,7 @@
       } else {
         $("renew-unregistered-panel").classList.remove("hidden");
         $("renew-nim").value = data.nim;
+        state.renewAutofill?.fetchMemberName();
         $("renew-name").focus();
       }
     } catch (err) {
@@ -932,6 +940,105 @@
     }
   }
 
+  // --- Auto-fill Master Member (NIM -> Nama) & Master Buku (Kode -> Judul) ---
+  function getOrCreateHintEl(inputEl) {
+    const parent = inputEl.closest(".flex-col") || inputEl.parentElement;
+    let hint = parent.querySelector(".master-lookup-hint");
+    if (!hint) {
+      hint = document.createElement("small");
+      hint.className = "master-lookup-hint";
+      hint.style.fontSize = "12px";
+      hint.style.marginTop = "2px";
+      parent.appendChild(hint);
+    }
+    return hint;
+  }
+
+  function setupMasterAutofill({ nimId, nameId, codeId, titleId }) {
+    const nimInput = $(nimId);
+    const nameInput = $(nameId);
+    const codeInput = $(codeId);
+    const titleInput = $(titleId);
+    if (!nimInput || !nameInput || !codeInput || !titleInput) return null;
+
+    let nimTimer = null;
+    let codeTimer = null;
+
+    function clearHints() {
+      getOrCreateHintEl(nimInput).textContent = "";
+      getOrCreateHintEl(codeInput).textContent = "";
+    }
+
+    async function fetchMemberName() {
+      const nim = nimInput.value.trim();
+      const hint = getOrCreateHintEl(nimInput);
+      if (!nim) {
+        hint.textContent = "";
+        return;
+      }
+      try {
+        const res = await apiFetch(`/api/master/member?nim=${encodeURIComponent(nim)}`);
+        if (nimInput.value.trim() !== nim) return;
+        if (res.found) {
+          nameInput.value = res.full_name;
+          hint.style.color = "#15803D";
+          hint.textContent = `✓ Member ditemukan: ${res.full_name}${res.member_type ? ` (${res.member_type})` : ""}`;
+        } else {
+          hint.style.color = "#B45309";
+          hint.textContent = "NIM belum ada di database OPAC — silakan isi nama manual.";
+        }
+      } catch (_) {}
+    }
+
+    async function fetchBookTitle() {
+      const code = codeInput.value.trim();
+      const hint = getOrCreateHintEl(codeInput);
+      if (!code) {
+        hint.textContent = "";
+        return;
+      }
+      try {
+        const res = await apiFetch(`/api/master/book?code=${encodeURIComponent(code)}`);
+        if (codeInput.value.trim() !== code) return;
+        if (res.found) {
+          titleInput.value = res.title;
+          hint.style.color = "#15803D";
+          hint.textContent = `✓ Buku ditemukan${res.call_number ? ` [${res.call_number}]` : ""}`;
+        } else {
+          hint.style.color = "#B45309";
+          hint.textContent = "Kode buku belum ada di katalog OPAC — silakan isi judul manual.";
+        }
+      } catch (_) {}
+    }
+
+    nimInput.addEventListener("input", () => {
+      clearTimeout(nimTimer);
+      nimTimer = setTimeout(fetchMemberName, 350);
+    });
+    nimInput.addEventListener("blur", fetchMemberName);
+    nimInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        fetchMemberName();
+        codeInput.focus();
+      }
+    });
+
+    codeInput.addEventListener("input", () => {
+      clearTimeout(codeTimer);
+      codeTimer = setTimeout(fetchBookTitle, 350);
+    });
+    codeInput.addEventListener("blur", fetchBookTitle);
+    codeInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        fetchBookTitle();
+      }
+    });
+
+    return { fetchMemberName, fetchBookTitle, clearHints };
+  }
+
   // --- Event Listeners ---
   function bindEvents() {
     function setAuthTab(mode) {
@@ -1044,7 +1151,29 @@
       btn.addEventListener("click", () => switchView(btn.dataset.goto));
     });
 
+    state.borrowAutofill = setupMasterAutofill({
+      nimId: "borrow-nim",
+      nameId: "borrow-name",
+      codeId: "borrow-book-code",
+      titleId: "borrow-book-title",
+    });
+    state.opacAutofill = setupMasterAutofill({
+      nimId: "opac-nim",
+      nameId: "opac-name",
+      codeId: "opac-book-code",
+      titleId: "opac-book-title",
+    });
+    state.renewAutofill = setupMasterAutofill({
+      nimId: "renew-nim",
+      nameId: "renew-name",
+      codeId: "renew-book-code",
+      titleId: "renew-book-title",
+    });
+
     $("borrow-form").addEventListener("submit", handleBorrowSubmit);
+    $("borrow-form").addEventListener("reset", () => {
+      setTimeout(() => state.borrowAutofill?.clearHints(), 0);
+    });
 
     $("lookup-nim-form").addEventListener("submit", (e) => {
       e.preventDefault();
