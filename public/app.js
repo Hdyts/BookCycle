@@ -14,11 +14,11 @@
 
   function escapeHtml(value) {
     return String(value ?? "")
-      .replace(/&/g, "&")
-      .replace(/</g, "<")
-      .replace(/>/g, ">")
-      .replace(/"/g, """)
-      .replace(/'/g, "'");
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function formatRp(amount) {
@@ -76,12 +76,12 @@
     if (!breakdown || breakdown.length === 0) return "";
     const pills = breakdown
       .map((item) => {
-        const cls = item.is_exempt ? "day-chip-free" : "day-chip-charge";
+        const cls = item.is_exempt ? "day-pill-exempt" : "day-pill-charge";
         const tag = item.is_exempt ? "Bebas Denda" : formatRp(item.fine);
-        return `<span class="day-chip ${cls}">${escapeHtml(item.day_name)}, ${escapeHtml(item.date)} (${escapeHtml(tag)})</span>`;
+        return `<span class="day-pill ${cls}">${escapeHtml(item.day_name)}, ${escapeHtml(item.date)} (${escapeHtml(tag)})</span>`;
       })
       .join("");
-    return `<div class="day-chips">${pills}</div>`;
+    return `<div class="breakdown-pills">${pills}</div>`;
   }
 
   // --- Live Clock & Borrow Preview ---
@@ -268,7 +268,7 @@
             <div>
               <strong>${escapeHtml(item.borrower_name)}</strong> (${escapeHtml(item.nim)})<br>
               <span class="muted">${escapeHtml(item.book_code)} · ${escapeHtml(item.book_title)}</span><br>
-              <span class="muted">Jatuh tempo: ${escapeHtml(item.due_date)} · Est. Denda: <strong style="color:#BA1A1A">${formatRp(lf.fine_amount || 0)}</strong></span>
+              <span class="muted">Jatuh tempo: ${escapeHtml(item.due_date)} · Est. Denda: <strong style="color:#dc2626">${formatRp(lf.fine_amount || 0)}</strong></span>
             </div>
             <button class="btn btn-outline btn-sm quick-return-btn" data-nim="${escapeHtml(item.nim)}">Proses</button>
           </div>
@@ -350,7 +350,7 @@
           <span class="lbl">Kode Buku</span><span class="val">${escapeHtml(loan.book_code)}</span>
           <span class="lbl">Nama Buku</span><span class="val">${escapeHtml(loan.book_title)}</span>
           <span class="lbl">Waktu Peminjaman</span><span class="val">${escapeHtml(loan.borrowed_at)}</span>
-          <span class="lbl">Batas Pengembalian</span><span class="val text-primary">${escapeHtml(formatDateID(loan.due_date))} (${escapeHtml(loan.due_date)})</span>
+          <span class="lbl">Batas Pengembalian</span><span class="val text-indigo">${escapeHtml(formatDateID(loan.due_date))} (${escapeHtml(loan.due_date)})</span>
           <span class="lbl">Petugas</span><span class="val">${escapeHtml(loan.created_by)}</span>
         </div>
       `;
@@ -371,7 +371,7 @@
     $("opac-pay-confirm-wrap").classList.add("hidden");
     $("opac-error").classList.add("hidden");
     $("opac-breakdown-panel").innerHTML =
-      '<p class="muted">Masukkan <strong>Tanggal Pengembalian di OPAC</strong> di sebelah kiri untuk melihat kalkulasi keterlambatan & total denda terhadap tanggal hari ini secara otomatis.</p>';
+      '<p class="muted">Masukkan <strong>Tanggal Pengembalian di OPAC</strong> di sebelah kiri untuk melihat kalkulasi keterlambatan &amp; total denda terhadap tanggal hari ini secara otomatis.</p>';
     state.opacFineInfo = null;
     updateOpacSubmitButton();
   }
@@ -417,8 +417,8 @@
           : "Tepat Waktu (Tidak ada keterlambatan)";
 
         return `
-          <div class="loan-card" data-loan-id="${loan.id}">
-            <div class="loan-card-head">
+          <div class="loan-return-card" data-loan-id="${loan.id}">
+            <div class="loan-return-head">
               <div>
                 <span class="badge badge-indigo">Terdaftar di Sistem Lokal · ID #${loan.id}</span>
                 <h4 style="margin-top:6px;">${escapeHtml(loan.book_title)} <span class="muted">(${escapeHtml(loan.book_code)})</span></h4>
@@ -428,7 +428,7 @@
               </span>
             </div>
 
-            <div class="loan-card-grid">
+            <div class="loan-meta-grid">
               <div class="meta-item">
                 <span>Peminjam</span>
                 <strong>${escapeHtml(loan.borrower_name)} (${escapeHtml(loan.nim)})</strong>
@@ -507,7 +507,8 @@
           });
           showToast("Pengembalian buku berhasil diproses!", "success");
           showReturnSuccess(res.loan, res.message);
-          const card = listEl.querySelector(`.loan-card[data-loan-id="${lid}"]`);
+          // Re-check remaining loans if any, or hide card
+          const card = listEl.querySelector(`.loan-return-card[data-loan-id="${lid}"]`);
           if (card) card.remove();
           if (listEl.children.length === 0) {
             $("return-registered-panel").classList.add("hidden");
@@ -589,7 +590,7 @@
           <span class="lbl">Kembali Realtime</span><span class="val">${escapeHtml(formatDateID(info.return_date))} (${escapeHtml(info.return_date)})</span>
           <span class="lbl">Telat Kalender</span><span class="val">${info.calendar_late_days} hari</span>
           <span class="lbl">Hari Kena Denda</span><span class="val">${info.chargeable_late_days} hari × Rp 500</span>
-          <span class="lbl">Total Denda</span><span class="val" style="font-size:16px;color:${info.fine_amount > 0 ? "#BA1A1A" : "#15803D"}">${formatRp(info.fine_amount)}</span>
+          <span class="lbl">Total Denda</span><span class="val" style="font-size:16px;color:${info.fine_amount > 0 ? "#dc2626" : "#16a34a"}">${formatRp(info.fine_amount)}</span>
         </div>
         ${
           info.breakdown && info.breakdown.length > 0
@@ -703,27 +704,18 @@
       .map((loan) => {
         const renewCount = Number(loan.renewal_count || 0);
         const newDueStr = computeExtendedDueDateStr(loan.due_date, data.server_date);
-        const lf = loan.live_fine || {};
-        const hasFine = (lf.fine_amount || 0) > 0;
-        const fineClass = hasFine ? "fine-box-late" : "fine-box-ok";
-        const fineSummary = hasFine
-          ? `Buku sudah terlambat <strong>${lf.calendar_late_days} hari kalender</strong> (${lf.chargeable_late_days} hari kena denda, ${lf.exempt_days} hari Jumat–Minggu bebas denda). Denda wajib dilunasi sebelum perpanjangan.`
-          : "Tidak ada denda keterlambatan — siap diperpanjang +7 hari.";
-
         return `
-          <div class="loan-card" data-loan-id="${loan.id}">
-            <div class="loan-card-head">
+          <div class="loan-return-card" data-loan-id="${loan.id}">
+            <div class="loan-return-head">
               <div>
                 <span class="badge badge-indigo">Terdaftar di Sistem Lokal · ID #${loan.id}</span>
                 ${renewCount > 0 ? `<span class="badge badge-teal">Diperpanjang ${renewCount}x</span>` : ""}
                 <h4 style="margin-top:6px;">${escapeHtml(loan.book_title)} <span class="muted">(${escapeHtml(loan.book_code)})</span></h4>
               </div>
-              <span class="badge ${hasFine ? "badge-red" : "badge-blue"}">
-                ${hasFine ? "Terlambat" : "Sedang Dipinjam"}
-              </span>
+              <span class="badge badge-blue">Sedang Dipinjam</span>
             </div>
 
-            <div class="loan-card-grid">
+            <div class="loan-meta-grid">
               <div class="meta-item">
                 <span>Peminjam</span>
                 <strong>${escapeHtml(loan.borrower_name)} (${escapeHtml(loan.nim)})</strong>
@@ -738,39 +730,14 @@
               </div>
               <div class="meta-item">
                 <span>Batas Kembali Baru (+7 Hari)</span>
-                <strong class="text-primary">${escapeHtml(formatDateID(newDueStr))} (${escapeHtml(newDueStr)})</strong>
+                <strong class="text-indigo">${escapeHtml(formatDateID(newDueStr))} (${escapeHtml(newDueStr)})</strong>
               </div>
             </div>
 
-            <div class="fine-box ${fineClass}">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-                <div>
-                  <div style="font-weight:700;">Status Keterlambatan & Denda</div>
-                  <div>${fineSummary}</div>
-                </div>
-                <div style="text-align:right;">
-                  <div style="font-size:12px;">Denda Terlambat</div>
-                  <div class="fine-amount-big">${formatRp(lf.fine_amount || 0)}</div>
-                </div>
-              </div>
-              ${hasFine ? renderBreakdownPills(lf.breakdown) : ""}
-            </div>
-
-            ${
-              hasFine
-                ? `<div class="pay-confirm-box">
-                    <label class="checkbox-label">
-                      <input type="checkbox" class="reg-renew-fine-paid-cb" data-loan-id="${loan.id}">
-                      <span><strong>Denda keterlambatan sebesar ${formatRp(lf.fine_amount)} telah dibayar</strong> (wajib bayar dulu sebelum perpanjangan)</span>
-                    </label>
-                  </div>`
-                : ""
-            }
-
-            <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+            <div style="display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:12px;">
               <input type="text" class="reg-renew-notes" data-loan-id="${loan.id}" placeholder="Catatan perpanjangan (opsional)" style="max-width:420px;">
-              <button type="button" class="btn btn-primary reg-renew-submit-btn" data-loan-id="${loan.id}" ${hasFine ? "disabled" : ""}>
-                ${hasFine ? "Bayar Denda & Perpanjang (7 Hari)" : "Perpanjang (7 Hari)"}
+              <button type="button" class="btn btn-primary reg-renew-submit-btn" data-loan-id="${loan.id}">
+                Perpanjang (7 Hari)
               </button>
             </div>
           </div>
@@ -778,30 +745,20 @@
       })
       .join("");
 
-    listEl.querySelectorAll(".reg-renew-fine-paid-cb").forEach((cb) => {
-      cb.addEventListener("change", () => {
-        const lid = cb.dataset.loanId;
-        const btn = listEl.querySelector(`.reg-renew-submit-btn[data-loan-id="${lid}"]`);
-        if (btn) btn.disabled = !cb.checked;
-      });
-    });
-
     listEl.querySelectorAll(".reg-renew-submit-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const lid = btn.dataset.loanId;
-        const cb = listEl.querySelector(`.reg-renew-fine-paid-cb[data-loan-id="${lid}"]`);
         const notesInput = listEl.querySelector(`.reg-renew-notes[data-loan-id="${lid}"]`);
-        const finePaid = cb ? cb.checked : false;
         try {
           const res = await apiFetch(`/api/loans/${lid}/renew`, {
             method: "POST",
             body: JSON.stringify({
-              fine_paid: finePaid,
               notes: notesInput ? notesInput.value.trim() : "",
             }),
           });
           showToast("Perpanjangan buku berhasil (+7 hari)!", "success");
           showRenewSuccess(res.loan, res.message);
+          // Refresh lookup so updated due_date and renewal_count are reflected
           performRenewLookupKeepSuccess(data.nim, res.loan, res.message);
         } catch (err) {
           showToast(err.message, "error");
@@ -822,10 +779,6 @@
 
   function showRenewSuccess(loan, message) {
     $("renew-success-panel").classList.remove("hidden");
-    const paidFeeRow =
-      Number(loan.renewal_fine_paid || 0) > 0
-        ? `<span class="lbl">Denda Terlambat Dibayar</span><span class="val">${formatRp(loan.renewal_fine_paid)} (Lunas)</span>`
-        : "";
     $("renew-success-body").innerHTML = `
       <div class="alert alert-success mb-16">${escapeHtml(message)}</div>
       <div class="receipt-grid">
@@ -833,8 +786,7 @@
         <span class="lbl">NIM / Nama</span><span class="val">${escapeHtml(loan.nim)} — ${escapeHtml(loan.borrower_name)}</span>
         <span class="lbl">Buku</span><span class="val">${escapeHtml(loan.book_code)} — ${escapeHtml(loan.book_title)}</span>
         ${loan.previous_due_date ? `<span class="lbl">Batas Kembali Sebelumnya</span><span class="val">${escapeHtml(formatDateID(loan.previous_due_date))} (${escapeHtml(loan.previous_due_date)})</span>` : ""}
-        <span class="lbl">Batas Kembali Baru (+7 Hari)</span><span class="val text-primary">${escapeHtml(formatDateID(loan.due_date))} (${escapeHtml(loan.due_date)})</span>
-        ${paidFeeRow}
+        <span class="lbl">Batas Kembali Baru (+7 Hari)</span><span class="val text-indigo">${escapeHtml(formatDateID(loan.due_date))} (${escapeHtml(loan.due_date)})</span>
         <span class="lbl">Total Perpanjangan</span><span class="val">${escapeHtml(loan.renewal_count || 1)} kali</span>
         <span class="lbl">Waktu Diproses</span><span class="val">${escapeHtml(loan.last_renewed_at || "-")}</span>
       </div>
@@ -907,11 +859,10 @@
               : `<span class="badge badge-green">Dikembalikan</span>`;
 
           const isActive = loan.status === "BORROWED";
-          const chg = isActive ? (loan.chargeable_late_days || 0) + (loan.live_fine?.chargeable_late_days || 0) : loan.chargeable_late_days;
-          const cal = isActive ? (loan.calendar_late_days || 0) + (loan.live_fine?.calendar_late_days || 0) : loan.calendar_late_days;
-          const liveAmt = loan.live_fine?.fine_amount || 0;
-          const fine = isActive ? (loan.fine_amount || 0) + liveAmt : loan.fine_amount;
-          const fineText = isActive && liveAmt > 0 ? `${formatRp(fine)} (est)` : formatRp(fine);
+          const chg = isActive ? loan.live_fine?.chargeable_late_days || 0 : loan.chargeable_late_days;
+          const cal = isActive ? loan.live_fine?.calendar_late_days || 0 : loan.calendar_late_days;
+          const fine = isActive ? loan.live_fine?.fine_amount || 0 : loan.fine_amount;
+          const fineText = isActive && fine > 0 ? `${formatRp(fine)} (est)` : formatRp(fine);
 
           return `
             <tr>
